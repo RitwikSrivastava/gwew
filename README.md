@@ -7,6 +7,9 @@ Your project's description...
 
 ## Documentation
 
+For authoring a Dynamic Media delivery URL as an image block, see
+[DM Image](blocks/dm-image/README.md).
+
 Before using the aem-boilerplate, we recommend you to go through the documentation on https://www.aem.live/docs/ and more specifically:
 1. [Developer Tutorial](https://www.aem.live/developer/tutorial)
 2. [The Anatomy of a Project](https://www.aem.live/developer/anatomy-of-a-project)

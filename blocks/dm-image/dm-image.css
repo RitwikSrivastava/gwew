@@ -1,0 +1,9 @@
+.dm-image picture {
+  display: block;
+}
+
+.dm-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}

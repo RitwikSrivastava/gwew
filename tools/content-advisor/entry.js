@@ -1,0 +1,61 @@
+/* eslint-disable import/no-unresolved -- EW hosts these browser ES modules. */
+import mountPanel from './panel.js';
+import loadRepositoryConfig from './config.js';
+import { resolveImageSelection } from './selection.js';
+
+async function loadSelector() {
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://experience.adobe.com/solutions/CQ-assets-selectors/static-assets/resources/assets-selectors.js';
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Content Advisor could not be loaded.'));
+    document.head.append(script);
+  });
+  if (!window.PureJSSelectors?.renderAssetSelector) {
+    throw new Error('Content Advisor did not provide its selector API.');
+  }
+  return window.PureJSSelectors;
+}
+
+async function init() {
+  const [
+    { default: sdk },
+    { buildAssetSelectorProps },
+    { createImagesOnlyFilterSchema },
+  ] = await Promise.all([
+    import('https://da.live/nx/utils/sdk.js'),
+    import('https://da.live/nx2/utils/aem-assets/selector-props.js'),
+    import('https://da.live/nx2/utils/aem-assets/filter-schema.js'),
+  ]);
+  const { context, token, actions } = await sdk;
+  if (!context?.org || !(context.site || context.repo) || !token) {
+    throw new Error('Open Content Advisor from a signed-in EW document.');
+  }
+  const config = await loadRepositoryConfig(context, actions.daFetch);
+  const panel = mountPanel({
+    actions,
+    resolveSelection: (asset) => resolveImageSelection(asset, config),
+  });
+  const selectors = await loadSelector();
+  const props = buildAssetSelectorProps({
+    imsToken: token,
+    repoConfig: config,
+    filterSchema: createImagesOnlyFilterSchema(),
+    handleSelection: panel.handleSelection,
+    onClose: () => actions.closeLibrary(),
+  });
+  await selectors.renderAssetSelector(document.querySelector('#selector'), {
+    ...props,
+    selectionType: 'single',
+    hideRepositorySwitcher: true,
+    // Do not allow upload/drag insertion to bypass confirmed rendition handling.
+    featureSet: ['collections', 'detail-panel', 'advisor', 'dynamic-media'],
+  });
+  document.querySelector('#status').textContent = 'Choose an approved image and confirm its rendition in Content Advisor.';
+}
+
+init().catch((error) => {
+  const status = document.querySelector('#status');
+  status.setAttribute('role', 'alert');
+  status.textContent = error.message;
+});

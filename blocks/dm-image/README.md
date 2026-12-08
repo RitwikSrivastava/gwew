@@ -13,8 +13,9 @@ Create a one-column table:
 | A link to your image delivery URL |
 
 The heading row must contain **DM Image**, which normalises to `dm-image`.
-In the content row, insert the URL as a **link**, not an uploaded image or an
-AEM author UI URL. Give the link descriptive text; the block uses it as the
+In the content row, insert a delivery URL as a **link** or use the
+[Content Advisor wrapper](../../tools/content-advisor/README.md).
+Do not use an AEM author UI URL. Give a manual link descriptive text; the block uses it as the
 image's alt text. An explicit link title takes precedence. A raw URL is not
 used as alt text.
 
@@ -33,7 +34,7 @@ your site's visitors. Add resizing, format, or crop parameters supported by your
 delivery service directly to the URL; the block does not invent renditions or
 configure smart crops.
 
-Only the first image link is used. Keep the table to one image cell; this block
+Only the first image is used. Keep the table to one image cell; this block
 does not render captions, CTAs, or multiple slides. Missing links and invalid or
 non-HTTPS URLs produce explicit decoration errors. Image delivery failures show
 an error message and log the failure.
@@ -51,3 +52,12 @@ above. Add the document to your existing library catalogue sheet with columns
 This requires an existing library configuration for your project. Adding code
 to GitHub alone does not create the example document or populate the EW panel.
 Deploy the code, then preview your authored page.
+
+## Select renditions in EW
+
+The [Content Advisor wrapper](../../tools/content-advisor/README.md) inserts the
+selected delivery URL, including its existing Smart Crop, preset, and modifiers.
+EW edits this as an image and saves an editable image link. Shared site decoration
+converts it to a picture before blocks render; Cards does not apply the media-bus
+optimizer to DM images. The wrapper does not create crops or change AEM assets,
+and no authoring controls or selector SDK are loaded by published pages.

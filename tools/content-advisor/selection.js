@@ -1,0 +1,101 @@
+/* eslint-disable import/no-unresolved -- Pure URL/metadata helpers hosted by EW. */
+import {
+  buildDeliveryUrl, buildDmUrl, getAssetAlt, getDmApprovalStatus,
+} from 'https://da.live/nx2/utils/aem-assets/urls.js';
+
+export function resolveImageSelection(asset, config) {
+  const mime = asset?.mimetype || asset?.['dc:format'];
+  if (typeof mime !== 'string' || !mime.toLowerCase().startsWith('image/')) {
+    throw new Error('Select an image asset with a valid MIME type.');
+  }
+  if (config.tierType === 'author') {
+    const { status, activationTarget } = getDmApprovalStatus(asset);
+    if (status !== 'approved' || (activationTarget && activationTarget !== 'delivery')) {
+      throw new Error('The selected asset is not approved and activated for delivery.');
+    }
+  }
+  const name = asset['repo:name'] || asset.name;
+  const id = config.tierType === 'delivery'
+    ? asset['repo:assetId'] || asset['repo:id'] : asset['repo:id'];
+  if (typeof name !== 'string' || !name || typeof id !== 'string' || !id) {
+    throw new Error('Content Advisor did not return the image name and asset ID.');
+  }
+  const normalized = {
+    ...asset, name, 'repo:name': name, 'repo:assetId': id,
+  };
+  const builder = config.tierType === 'delivery' ? buildDeliveryUrl : buildDmUrl;
+  return {
+    href: builder(normalized, config.assetOrigin, config.assetBasePath),
+    isImage: true,
+    alt: getAssetAlt(normalized),
+  };
+}
+
+function deliveryUrl(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash) {
+    throw new Error('Content Advisor must return an HTTPS delivery URL without credentials or a fragment.');
+  }
+  return url;
+}
+
+function text(value, label) {
+  if (typeof value !== 'string' || !value.trim() || /[?#&\r\n]/.test(value)) {
+    throw new Error(`Content Advisor returned an invalid ${label}.`);
+  }
+  return value;
+}
+
+export function selectedDeliveryUrl(asset, baseHref) {
+  const url = deliveryUrl(baseHref);
+  const media = asset.selectedMedia;
+  if (media === undefined || (Array.isArray(media) && !media.length)) return url.href;
+  if (!Array.isArray(media) || media.length !== 1 || !media[0]) {
+    throw new Error('Select exactly one Dynamic Media rendition for this image.');
+  }
+  const rendition = media[0];
+  const {
+    apiStyle, preset, smartcrop, modifiers,
+  } = rendition;
+  if (preset && smartcrop) {
+    throw new Error('Select a preset or a Smart Crop, not both.');
+  }
+  if (apiStyle === 'openapi') {
+    if (!/^\/.+\/as\/[^/]+$/.test(url.pathname)) {
+      throw new Error('The configured delivery URL is not a Dynamic Media OpenAPI image.');
+    }
+    if (preset) url.searchParams.set('preset', text(preset, 'preset'));
+    if (smartcrop) url.searchParams.set('smartcrop', text(smartcrop, 'Smart Crop'));
+  } else if (apiStyle === 'scene7') {
+    const domain = text(asset['repo:scene7Domain'], 'Scene7 domain').replace(/^http:/, 'https:');
+    const scene7 = deliveryUrl(domain);
+    const file = text(rendition.base || asset['repo:scene7File'], 'Scene7 image');
+    scene7.pathname = `/is/image/${file}`;
+    scene7.search = '';
+    if (smartcrop) scene7.pathname += `:${text(smartcrop, 'Smart Crop')}`;
+    if (preset) scene7.search = `?$${encodeURIComponent(text(preset, 'preset'))}$`;
+    url.href = scene7.href;
+  } else {
+    throw new Error('Content Advisor returned an unsupported Dynamic Media API style.');
+  }
+  if (modifiers !== undefined && modifiers !== null) {
+    if (!Array.isArray(modifiers) || modifiers.some((part) => typeof part !== 'string'
+      || !part || /[?#\r\n]/.test(part))) {
+      throw new Error('Content Advisor returned invalid image modifiers.');
+    }
+    // Keep Scene7 commands and encoded values verbatim, including order and duplicates.
+    if (modifiers.length) url.search += `${url.search ? '&' : '?'}${modifiers.join('&')}`;
+  }
+  return url.href;
+}
+
+export function imageHtml(href, alt) {
+  const link = document.createElement('a');
+  link.href = deliveryUrl(href).href;
+  link.dataset.editAs = 'image';
+  link.title = alt;
+  link.textContent = link.href;
+  const paragraph = document.createElement('p');
+  paragraph.append(link);
+  return paragraph.outerHTML;
+}

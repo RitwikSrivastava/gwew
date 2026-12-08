@@ -1,4 +1,5 @@
 import { createOptimizedPicture } from '../../scripts/aem.js';
+import { isDmImageUrl } from '../../scripts/dm-images.js';
 
 export default function decorate(block) {
   /* change to ul, li */
@@ -12,6 +13,12 @@ export default function decorate(block) {
     });
     ul.append(li);
   });
-  ul.querySelectorAll('picture > img').forEach((img) => img.closest('picture').replaceWith(createOptimizedPicture(img.src, img.alt, false, [{ width: '750' }])));
+  ul.querySelectorAll('picture > img').forEach((img) => {
+    if (img.dataset.editAs === 'image' || isDmImageUrl(img.src)) return;
+    const optimized = createOptimizedPicture(img.src, img.alt, false, [{ width: '750' }]);
+    [...img.attributes].filter(({ name }) => name.startsWith('data-image-'))
+      .forEach(({ name, value }) => optimized.querySelector('img').setAttribute(name, value));
+    img.closest('picture').replaceWith(optimized);
+  });
   block.replaceChildren(ul);
 }

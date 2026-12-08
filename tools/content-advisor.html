@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Content Advisor</title>
+    <link rel="stylesheet" href="./content-advisor/content-advisor.css">
+    <script type="module" src="./content-advisor/entry.js"></script>
+  </head>
+  <body class="content-advisor">
+    <p id="status" role="status">Connecting to Experience Workspace...</p>
+    <div id="selector"></div>
+    <section id="selection" hidden>
+      <label for="delivery-url">Selected delivery URL</label>
+      <textarea id="delivery-url" readonly rows="4"></textarea>
+      <label for="alt">Image description (alt text)</label>
+      <input id="alt" type="text">
+      <button id="insert" type="button">Insert image at cursor</button>
+    </section>
+  </body>
+</html>

@@ -1,8 +1,9 @@
 # DM Image
 
 Displays one image directly from an HTTPS Dynamic Media delivery URL. No assets
-plugin is required. The block preserves the delivery host, path, and query
-parameters rather than applying the EDS media-bus image optimiser.
+plugin is required. The block uses the original delivery service rather than
+the EDS media-bus image optimiser. It changes crop/width commands for responsive
+delivery while preserving other authored modifiers.
 
 ## Author in DA / EW
 
@@ -31,13 +32,71 @@ description with accurate alt text for your chosen asset.
 Use any valid, browser-accessible HTTPS image delivery URL, including Dynamic
 Media OpenAPI or classic Scene7. The asset must be published and accessible to
 your site's visitors. Add resizing, format, or crop parameters supported by your
-delivery service directly to the URL; the block does not invent renditions or
-configure smart crops.
+delivery service directly to the URL. The block uses existing Smart Crops only;
+it does not create crops or change AEM assets.
 
 Only the first image is used. Keep the table to one image cell; this block
 does not render captions, CTAs, or multiple slides. Missing links and invalid or
 non-HTTPS URLs produce explicit decoration errors. Image delivery failures show
 an error message and log the failure.
+
+### Available Smart Crops
+
+With the cursor inside DM Image, the Content Advisor wrapper saves the image
+and its discovered crops in one guarded block update. The authored structure is:
+
+| DM Image | |
+| --- | --- |
+| Image | A link to your image delivery URL |
+| Smart Crops | `[{"name":"Small","width":400,"height":400,"aspectRatio":{"width":1,"height":1}}]` |
+
+The original one-column image row also works alongside the two-column metadata
+row. The list belongs to this image, not the page. Reselect through the wrapper
+to refresh it after changing assets or their available crops. `[]` means the
+discovery endpoint returned no crops; failures do not replace the authored block.
+Old blocks without the row continue to work.
+
+The block validates the list, hides the metadata row, and makes the JSON available
+on `img.dataset.smartCrops`. Each entry includes a unique crop name and positive
+pixel dimensions; `aspectRatio` is preserved when supplied, or derived from the
+dimensions for manually authored entries. Malformed metadata raises a decoration
+error rather than silently discarding it.
+
+### Responsive selection
+
+The block builds a native `<picture>` with these block-specific ratio targets:
+
+| Viewport width | Target aspect ratio |
+| --- | --- |
+| Below 600px | 1:1 |
+| 600px to below 900px | 4:3 |
+| 900px and above | 16:9 |
+
+These are practical art-direction defaults, not universal device standards.
+Ratios belong to the block; names such as `Small` or `Desktop` have no special
+meaning. Each breakpoint uses the closest available aspect ratio, comparing
+relative ratio distance. Equal-ratio candidates prefer the higher-resolution
+crop. One crop may serve several breakpoints. The image retains the delivered
+crop's natural aspect ratio rather than being cropped again with CSS.
+
+For the sample asset, 1:1 selects Small (400x400), 4:3 selects Medium (700x525),
+and 16:9 selects Large (1260x720, 7:4 being the closest available ratio).
+Crop requests cap output width at the saved crop width to avoid upscaling.
+OpenAPI uses `smartcrop` and `width`; Scene7 uses the crop-name path suffix and
+`wid`. Crop names are URL-encoded. Other query modifiers retain their order,
+encoding and duplicates.
+
+When metadata is absent or `[]`, use the existing EDS width defaults instead:
+750px below 600px and 2000px from 600px upward. An explicitly authored Smart
+Crop remains selected in this width-only mode. An explicit CA preset always
+takes priority over automatic crop matching and receives responsive widths only.
+Unknown non-DM image services keep their original URL because their resize API
+is not known. Delivery errors remain visible; a failed crop request is not
+silently treated as absent metadata.
+
+Responsive selection changes rendered URLs only, not the saved authoring link.
+Native media sources react to viewport changes without JS resize listeners or
+runtime crop-discovery requests.
 
 ## Show in the Blocks panel
 
@@ -57,7 +116,8 @@ Deploy the code, then preview your authored page.
 
 The [Content Advisor wrapper](../../tools/content-advisor/README.md) inserts the
 selected delivery URL, including its existing Smart Crop, preset, and modifiers.
-EW edits this as an image and saves an editable image link. Shared site decoration
+With `aem.assets.image.type = link`, EW displays and saves a plain delivery link;
+otherwise the wrapper inserts an editable image link. Shared site decoration
 converts it to a picture before blocks render; Cards does not apply the media-bus
 optimizer to DM images. The wrapper does not create crops or change AEM assets,
 and no authoring controls or selector SDK are loaded by published pages.

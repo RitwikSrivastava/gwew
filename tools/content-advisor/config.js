@@ -1,6 +1,9 @@
 function rows(config) {
-  const sheet = config?.[':type'] === 'multi-sheet'
-    ? config[config[':names']?.[0]] : config;
+  let sheet = config;
+  if (config?.[':type'] === 'multi-sheet') {
+    const name = config[':names']?.includes('data') ? 'data' : config[':names']?.[0];
+    sheet = config[name];
+  }
   if (!Array.isArray(sheet?.data)) throw new Error('EW returned an invalid configuration sheet.');
   return sheet.data;
 }
@@ -30,6 +33,7 @@ export default async function loadRepositoryConfig(context, daFetch) {
     tierType,
     isDmEnabled,
     approvedOnly: true,
+    insertAsLink: values.get('aem.assets.image.type')?.toLowerCase() === 'link',
     assetOrigin: values.get('aem.assets.prod.origin') || repositoryId.replace(/^author-/, 'delivery-'),
     assetBasePath: values.get('aem.assets.prod.basepath') || '/adobe/assets',
     // The CA rendition is authoritative; site defaults must not override it.

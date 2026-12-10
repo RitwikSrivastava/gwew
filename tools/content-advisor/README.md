@@ -14,7 +14,14 @@ without `https://`). For an author repository, set `aem.asset.dm.delivery` to
 `aem.assets.prod.origin` and `aem.assets.prod.basepath` overrides are respected.
 The plugin reads DA organization/site configuration using the EW SDK's
 authenticated `daFetch`; site values override organization values.
+Put these key/value settings in the **data** sheet. Its position does not matter;
+the **library** sheet contains panel definitions, not asset settings.
+Legacy configurations without a data sheet use their first sheet.
 This configuration reader targets DA-backed sites using `admin.da.live/config`.
+
+Set `aem.assets.image.type` to `link` to insert a visible delivery URL in EW,
+matching the built-in panel's link mode. Without that setting, the wrapper
+retains its editable-image insertion. Both modes preserve the selected rendition.
 
 In the site's EW configuration **library** sheet, add:
 
@@ -29,13 +36,25 @@ Open this new panel to use the rendition-preserving insertion path.
 
 ## Author
 
-1. Open an editable EW document and this Content Advisor panel.
-2. Select an approved image. Use CA's Dynamic Media detail panel to choose an
-   existing Smart Crop or preset and supported modifiers, then confirm in CA.
-3. Check the complete delivery URL displayed below CA and enter accurate alt text.
-4. Put the EW cursor in an image cell of DM Image, Hero, Cards, or Columns.
-   Click **Insert image at cursor**, check the insertion, and wait for EW autosave.
-5. Preview and publish content through the normal EW workflow.
+1. Open an editable EW document and put the cursor in the destination image cell
+   of DM Image, Hero, Cards, or Columns.
+2. Open this Content Advisor panel and select an approved image. Use CA's Dynamic
+   Media detail panel to choose an existing Smart Crop or preset and modifiers.
+3. Click **Select** at the bottom of the panel. The wrapper inserts at the EW cursor,
+   using the site's link setting and the asset's description metadata. There is
+   no separate URL preview or Insert button. Review description/alt text in EW.
+4. Check the insertion, wait for EW autosave, then preview and publish normally.
+
+The selector fills the available panel height; no space is reserved for a
+second insertion form. A compact status/error message appears when needed.
+The SDK uses `noWrap: true` to embed CA without its modal dialog/focus scope.
+The wrapper supplies the single Select footer because that SDK mode omits the
+dialog's footer. Highlighting an asset or adjusting a rendition updates the
+pending selection only; insertion occurs on Select. The Select button is
+disabled until exactly one asset is selected and EW reports an editable document.
+The editor and panel can be used side by side without forcing focus into CA.
+The EW panel remains open after CA's Select/completion event so it can be reused.
+Use EW's panel controls to dismiss it; CA's completion callback does not close EW.
 
 Only confirmed single-image selections are accepted. Upload and drag/drop
 insertion are not enabled. Invalid/unsupported rendition payloads are rejected
@@ -49,18 +68,55 @@ Modifier fragments retain their order, duplicates, and encoding. Site-wide
 image-modifier defaults and MIME rendition overrides are deliberately not
 applied here: the CA selection determines the rendition.
 
-The wrapper sends `<a data-edit-as="image" href="...">` through EW's `sendHTML`.
-EW's parser represents that as an editable image and serializes it back to a
-link, retaining the complete URL. The plugin does not overwrite the document
+In link mode, the wrapper sends a normal `<a href="...">delivery URL</a>`
+through EW's `sendHTML`, so Content mode displays the URL as linked text.
+Otherwise it adds `data-edit-as="image"`: EW represents that as an editable image
+and serializes it back to a link. Both retain the complete URL.
+The plugin does not overwrite the document
 or store credentials. `sendHTML` insertion is unacknowledged by EW, so a "sent"
 message is not a persistence confirmation.
 
+### Save available Smart Crops in DM Image
+
+Put the cursor inside an existing **DM Image** block before clicking Select.
+The wrapper fetches the asset's public OpenAPI `/smartCrops` endpoint without
+credentials and replaces that block's image and **Smart Crops** row together.
+It saves all crop names, pixel widths/heights and aspect ratios as ordinary JSON
+text in the row, not custom anchor attributes. A successful empty result saves
+`[]`, clearing metadata from a previously selected asset. The selected delivery
+URL still retains its chosen crop, preset and modifiers.
+
+The original one-cell image row and a two-cell `Image | URL` row are supported.
+An existing Smart Crops row is updated rather than duplicated. Block variants
+and other rows are retained. The wrapper uses EW's guarded `sendHTML` replacement:
+changes to the document, selected block or edit access during discovery prevent
+the update. Discovery errors and unsupported host replacement are shown explicitly;
+there is no link-only fallback. Successful replacement is acknowledged by EW,
+but authors must still wait for autosave.
+
+This metadata flow requires an OpenAPI asset URL and a host supporting guarded
+replacement. Scene7-only URLs cannot supply this discovery endpoint. Outside
+DM Image, the existing cursor insertion remains unchanged: Hero, Cards and
+Columns do not yet save crop metadata. There is no shared block-level crop list
+for multiple images.
+
+On the published site DM Image reads and validates the row, removes it from the
+visible output, and exposes the list as JSON on `img.dataset.smartCrops`.
+It selects the nearest crop ratios for the block's 1:1 mobile, 4:3 tablet and
+16:9 desktop targets at 600px and 900px breakpoints. With no saved crops, it
+uses width-only delivery (750px below 600px; 2000px above). CA presets remain
+authoritative and receive width-only delivery even when crop metadata exists.
+Other modifiers remain intact. No delivery discovery runs on published pages.
+Crop names do not imply viewport names, and crop dimensions are not breakpoints.
+See [DM Image](../../blocks/dm-image/README.md#responsive-selection) for details.
+
 `scripts/dm-images.js` converts editable image links and bare DM image URLs to
 pictures before block decoration. It preserves `data-image-*` instrumentation,
-removes generated responsive sources that could override the selected rendition,
+removes backend-generated responsive sources that could override the selected rendition,
 and leaves ordinary descriptive CTA links alone. Cards skips its EDS image
 optimizer for DM URLs; ordinary images retain their existing optimization.
-No new `srcset` sizes are invented that could override a selected preset.
+DM Image adds its own responsive sources after normalization; those are marked
+so repeat normalization preserves them. Other blocks keep their existing behavior.
 
 ## Local checks and limits
 

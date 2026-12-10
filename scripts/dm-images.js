@@ -40,6 +40,7 @@ export function decorateDmImages(root) {
   });
   root.querySelectorAll('img[src]').forEach((img) => {
     if (img.dataset.editAs !== 'image' && !isDmImageUrl(img.getAttribute('src'))) return;
+    if (img.closest('picture')?.dataset.dmResponsive === 'true') return;
     img.removeAttribute('srcset');
     let picture = img.closest('picture');
     if (!picture) {

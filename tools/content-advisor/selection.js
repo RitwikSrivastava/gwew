@@ -89,10 +89,10 @@ export function selectedDeliveryUrl(asset, baseHref) {
   return url.href;
 }
 
-export function imageHtml(href, alt) {
+export function imageHtml(href, alt, { asLink = false } = {}) {
   const link = document.createElement('a');
   link.href = deliveryUrl(href).href;
-  link.dataset.editAs = 'image';
+  if (!asLink) link.dataset.editAs = 'image';
   link.title = alt;
   link.textContent = link.href;
   const paragraph = document.createElement('p');

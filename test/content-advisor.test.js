@@ -5,6 +5,8 @@ import { decorateDmImages } from '../scripts/dm-images.js';
 import decorateImage from '../blocks/dm-image/dm-image.js';
 import decorateCards from '../blocks/cards/cards.js';
 import decorateColumns from '../blocks/columns/columns.js';
+import { discoverSmartCrops, selectedDmImage, withCropMetadata } from '../tools/content-advisor/smart-crops.js';
+import { readSmartCrops } from '../scripts/smart-crops.js';
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const rejects = async (run, message) => {
@@ -15,6 +17,13 @@ const base = 'https://delivery-example.adobeaemcloud.com/adobe/assets/urn:aaid:a
 const select = (rendition) => selectedDeliveryUrl({ selectedMedia: [rendition] }, base);
 const fixture = document.querySelector('#fixture');
 const passed = [];
+const cropResponse = {
+  items: [
+    { name: 'Small', aspectRatio: { width: 1, height: 1 }, dimensions: { width: 400, height: 400 } },
+    { name: 'Medium', aspectRatio: { width: 4, height: 3 }, dimensions: { width: 700, height: 525 } },
+    { name: 'Large', aspectRatio: { width: 7, height: 4 }, dimensions: { width: 1260, height: 720 } },
+  ],
+};
 
 try {
   const crop = select({ apiStyle: 'openapi', smartcrop: 'Wide crop', modifiers: ['width=900', 'quality=82', 'foo=a%2Bb', 'foo=c'] });
@@ -42,13 +51,39 @@ try {
   await rejects(() => selectedDeliveryUrl({}, 'https://user:pass@example.com/image'), 'Reject credentials');
   passed.push('OpenAPI and Scene7 crops, presets, modifiers, base, and invalid payloads');
 
-  const config = await loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => new Response(JSON.stringify({
-    data: url.endsWith('/org/') ? [
-      { key: 'aem.repositoryId', value: 'author-org.adobeaemcloud.com' },
-      { key: 'aem.asset.dm.delivery', value: 'on' },
-    ] : [{ key: 'aem.repositoryId', value: 'author-site.adobeaemcloud.com' }],
-  })));
+  const config = await loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => new Response(JSON.stringify(
+    url.endsWith('/org/') ? {
+      data: [
+        { key: 'aem.repositoryId', value: 'author-org.adobeaemcloud.com' },
+        { key: 'aem.asset.dm.delivery', value: 'on' },
+      ],
+    } : {
+      ':type': 'multi-sheet',
+      ':names': ['library', 'data'],
+      library: { data: [{ title: 'CCA', path: '/tools/content-advisor.html' }] },
+      data: {
+        data: [
+          { key: 'aem.repositoryId', value: 'author-site.adobeaemcloud.com' },
+          { key: 'aem.assets.image.type', value: 'link' },
+        ],
+      },
+    },
+  )));
   assert(config.assetOrigin === 'delivery-site.adobeaemcloud.com' && config.approvedOnly, 'Site overrides org; force approved');
+  assert(config.insertAsLink, 'Link site setting selects plain URL insertion');
+  const legacyConfig = await loadRepositoryConfig({ org: 'org', site: 'site' }, async () => new Response(JSON.stringify({
+    ':type': 'multi-sheet',
+    ':names': ['settings'],
+    settings: { data: [{ key: 'aem.repositoryId', value: 'delivery-example.adobeaemcloud.com' }] },
+  })));
+  assert(legacyConfig.repositoryId === 'delivery-example.adobeaemcloud.com', 'Legacy first-sheet config remains supported without a data sheet');
+  assert(!legacyConfig.insertAsLink, 'Absent link setting retains editable image insertion');
+  await rejects(() => loadRepositoryConfig({ org: 'org', site: 'site' }, async () => new Response(JSON.stringify({
+    ':type': 'multi-sheet',
+    ':names': ['library', 'data'],
+    library: { data: [] },
+    data: { data: 'invalid' },
+  }))), 'Malformed data sheet is rejected');
   const documentedAsset = {
     'repo:id': 'urn:aaid:aem:test',
     'repo:name': 'documented.jpg',
@@ -112,32 +147,235 @@ try {
   assert(!fixture.querySelector('source, img[srcset]'), 'Stale generated responsive sources removed');
   passed.push('Cards/Columns integration, ordinary image compatibility, rendition precedence');
 
-  fixture.innerHTML = '<p id="status"></p><div id="selection" hidden><textarea id="delivery-url"></textarea><input id="alt"><button id="insert">Insert</button></div>';
+  fixture.innerHTML = '<p id="status"></p><button id="select" disabled>Select</button>';
   let subscriber;
   let sent;
+  let sendCount = 0;
   const panel = mountPanel({
     root: fixture,
     actions: {
       subscribeLiveDocument(callback) { subscriber = callback; },
-      sendHTML(html) { sent = html; },
+      sendHTML(html) { sent = html; sendCount += 1; },
     },
     resolveSelection: (asset) => (asset.approved
       ? { href: base, alt, isImage: true } : { error: 'Asset is not approved for delivery.' }),
   });
   subscriber({ editable: true });
-  panel.handleSelection([{ approved: true, selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Wide' }] }]);
-  assert(!sent, 'Confirmation does not insert until author chooses cursor and inserts');
-  fixture.querySelector('#insert').click();
-  assert(sent.includes('smartcrop=Wide') && sent.includes('data-edit-as="image"'), 'Insert contains selected rendition and editor image semantics');
+  const selectButton = fixture.querySelector('#select');
+  assert(selectButton.disabled, 'Select requires a pending asset');
+  panel.handleAssetSelection([{ approved: true, selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Wide' }] }]);
+  assert(!sent && !selectButton.disabled, 'Highlighting queues a selection without inserting');
+  selectButton.click();
+  assert(sendCount === 1 && sent.includes('smartcrop=Wide') && sent.includes('data-edit-as="image"'), 'CA Select directly inserts the selected rendition exactly once');
   sent = undefined;
   panel.handleSelection([{ approved: false }]);
-  assert(fixture.querySelector('#selection').hidden && fixture.querySelector('[role="alert"]'), 'Approval rejection visible');
-  panel.handleSelection([{ approved: true }]);
+  assert(!sent && fixture.querySelector('[role="alert"]'), 'Approval rejection is visible without insertion');
   subscriber({ editable: false });
-  assert(fixture.querySelector('#insert').disabled && !sent, 'Read-only disables insertion');
+  assert(selectButton.disabled, 'Read-only disables the Select button');
+  panel.handleSelection([{ approved: true }]);
+  assert(!sent && sendCount === 1 && fixture.querySelector('#status').textContent.includes('editable'), 'Read-only blocks direct insertion');
+  subscriber({ editable: true });
+  panel.handleAssetSelection([]);
+  assert(selectButton.disabled, 'Clearing the selection disables Select');
   panel.handleSelection([]);
-  assert(fixture.querySelector('#selection').hidden, 'Empty selection clears stale image');
-  passed.push('Mock CA confirmation, cursor insertion, approval error, read-only and stale selection');
+  assert(!sent && sendCount === 1, 'Empty selection does not insert a stale image');
+  passed.push('Direct CA Select insertion, approval rejection, read-only protection, and empty selection');
+
+  const crops = await discoverSmartCrops(`${base}?preset=Hero&width=900`, async (url, options) => {
+    assert(url === base.replace('/as/image.avif', '/smartCrops'), 'Discovery uses asset endpoint without rendition modifiers');
+    assert(options.credentials === 'omit' && options.signal, 'Public discovery omits credentials and has a timeout');
+    return Response.json(cropResponse);
+  });
+  assert(crops.length === 3 && crops[2].aspectRatio.width === 7 && crops[1].height === 525, 'Names, dimensions and aspect ratios are retained');
+  assert((await discoverSmartCrops(base, async () => Response.json({ items: [] }))).length === 0, 'No crops is a valid explicit empty list');
+  await rejects(() => discoverSmartCrops(base, async () => new Response('', { status: 403 })), 'Discovery HTTP errors are not an empty list');
+  await rejects(() => discoverSmartCrops(base, async () => Response.json({})), 'Missing crop list is invalid');
+  await rejects(() => discoverSmartCrops(base, async () => Response.json({ items: [{ name: 'Broken' }] })), 'Missing dimensions are invalid');
+  await rejects(() => discoverSmartCrops(base, async () => Response.json({ items: [cropResponse.items[0], cropResponse.items[0]] })), 'Duplicate crop names are invalid');
+  await rejects(() => discoverSmartCrops('https://example.scene7.com/is/image/company/image'), 'Unsupported discovery fails explicitly');
+  const snapshot = {
+    editable: true,
+    selection: { blockIndex: 0 },
+    html: `<body><main><div><div class="dm-image wide" data-block-index="12"><div><div>${imageHtml(base, 'Old')}</div></div></div></div></main></body>`,
+  };
+  assert(selectedDmImage(snapshot), 'EW ordinal 0 selects a block instrumented at ProseMirror position 12');
+  const multipleBlocks = {
+    ...snapshot,
+    selection: { blockIndex: 1 },
+    html: '<body><main><div><div class="cards" data-block-index="0"><div><div>Card</div></div></div>'
+      + '<div class="dm-image" data-block-index="97"><div><div>Image</div></div></div></div></main></body>',
+  };
+  assert(selectedDmImage(multipleBlocks)?.getAttribute('data-block-index') === '97', 'Second block is selected by ordinal, not matching another block position');
+  assert(!selectedDmImage({ ...multipleBlocks, selection: { blockIndex: 0 } }), 'A selected Cards block does not resolve to DM Image');
+  assert(!selectedDmImage({ ...multipleBlocks, selection: { blockIndex: 2 } }), 'Missing selected block is not guessed');
+  const metadataHtml = withCropMetadata(selectedDmImage(snapshot), imageHtml(crop, alt), crops);
+  fixture.innerHTML = metadataHtml;
+  assert(!fixture.querySelector('[data-block-index]') && fixture.querySelector('.wide'), 'Replacement removes instrumentation but preserves block variants');
+  decorateImage(fixture.firstElementChild);
+  assert(!fixture.textContent.includes('Smart Crops') && JSON.parse(fixture.querySelector('img').dataset.smartCrops)[2].name === 'Large', 'Block consumes authored crop row without rendering JSON');
+  assert(new URL(fixture.querySelector('img').src).searchParams.get('smartcrop') === 'Small', 'Mobile fallback uses the crop closest to square');
+  fixture.innerHTML = metadataHtml;
+  const refreshed = withCropMetadata(fixture.firstElementChild, imageHtml(base, alt), []);
+  fixture.innerHTML = refreshed;
+  assert(fixture.querySelector('.dm-image').children.length === 2
+    && readSmartCrops(fixture.firstElementChild).length === 0, 'Reselection replaces metadata rather than appending stale crops');
+  fixture.innerHTML = '<div class="dm-image"><div><div>Image</div><div>Old URL</div></div></div>';
+  fixture.innerHTML = withCropMetadata(fixture.firstElementChild, imageHtml(base, alt), crops);
+  assert(fixture.querySelector('.dm-image > div > div').textContent === 'Image'
+    && fixture.querySelector('a').getAttribute('href') === base, 'Labeled image rows retain their label while updating the image');
+  fixture.innerHTML = '<div><div><div>Smart Crops</div><div>invalid JSON</div></div></div>';
+  await rejects(() => readSmartCrops(fixture.firstElementChild), 'Malformed authored metadata fails visibly');
+
+  fixture.innerHTML = '<p id="status"></p><button id="select" disabled>Select</button>';
+  let liveSubscriber;
+  let replacement;
+  let replacementOptions;
+  let finishDiscovery;
+  let fetchCount = 0;
+  let replaceResult = { ok: true };
+  let discoveryStatus = 200;
+  const cropPanel = mountPanel({
+    root: fixture,
+    resolveSelection: () => ({ href: base, alt, isImage: true }),
+    fetchCrops: () => {
+      fetchCount += 1;
+      return new Promise((resolve) => {
+        finishDiscovery = () => resolve(Response.json(cropResponse, { status: discoveryStatus }));
+      });
+    },
+    actions: {
+      subscribeLiveDocument(callback) { liveSubscriber = callback; },
+      sendHTML(value, options) {
+        replacement = value;
+        replacementOptions = options;
+        return Promise.resolve(replaceResult);
+      },
+    },
+  });
+  liveSubscriber(snapshot);
+  cropPanel.handleAssetSelection([{}]);
+  const pending = cropPanel.handleSelection([{}]);
+  await cropPanel.handleSelection([{}]);
+  assert(fetchCount === 1 && fixture.querySelector('#select').disabled, 'Repeated Select is blocked during discovery');
+  finishDiscovery();
+  await pending;
+  assert(replacement.includes('Smart Crops') && replacementOptions.replace
+    && replacementOptions.expected.html === snapshot.html
+    && replacementOptions.expected.blockIndex === 0, 'Image and metadata are replaced atomically with document and selection guards');
+  replacement = undefined;
+  const stale = cropPanel.handleSelection([{}]);
+  liveSubscriber({ ...snapshot, html: `${snapshot.html} ` });
+  finishDiscovery();
+  await stale;
+  assert(!replacement && fixture.querySelector('#status').textContent.includes('changed'), 'Edits during discovery prevent stale replacement');
+  liveSubscriber(snapshot);
+  const moved = cropPanel.handleSelection([{}]);
+  liveSubscriber({ ...snapshot, selection: { blockIndex: 42 } });
+  finishDiscovery();
+  await moved;
+  assert(!replacement && fixture.querySelector('#status').textContent.includes('changed'), 'Changing destination during discovery prevents insertion');
+  liveSubscriber(snapshot);
+  const readOnly = cropPanel.handleSelection([{}]);
+  liveSubscriber({ ...snapshot, editable: false });
+  finishDiscovery();
+  await readOnly;
+  assert(!replacement, 'Losing edit access during discovery prevents insertion');
+  liveSubscriber(snapshot);
+  replaceResult = { ok: false, error: 'unsupported' };
+  const unsupported = cropPanel.handleSelection([{}]);
+  finishDiscovery();
+  await unsupported;
+  assert(fixture.querySelector('[role="alert"]').textContent.includes('unsupported'), 'Host replacement rejection does not fall back to link-only insertion');
+  replacement = undefined;
+  discoveryStatus = 503;
+  const unavailable = cropPanel.handleSelection([{}]);
+  finishDiscovery();
+  await unavailable;
+  assert(!replacement && fixture.querySelector('[role="alert"]').textContent.includes('503'), 'Discovery failure leaves the existing image and metadata untouched');
+  passed.push('Crop discovery, authored metadata, atomic replacement, concurrent edits and selection guards');
+
+  fixture.innerHTML = metadataHtml;
+  decorateImage(fixture.firstElementChild);
+  const responsivePicture = fixture.querySelector('picture');
+  const responsiveSources = [...responsivePicture.querySelectorAll('source')];
+  assert(responsiveSources.length === 2
+    && responsiveSources[0].media === '(min-width: 900px)'
+    && responsiveSources[1].media === '(min-width: 600px)', 'Art direction orders desktop before tablet');
+  const desktopUrl = new URL(responsiveSources[0].srcset);
+  const tabletUrl = new URL(responsiveSources[1].srcset);
+  const mobileUrl = new URL(responsivePicture.querySelector('img').src);
+  assert(desktopUrl.searchParams.get('smartcrop') === 'Large'
+    && tabletUrl.searchParams.get('smartcrop') === 'Medium'
+    && mobileUrl.searchParams.get('smartcrop') === 'Small', 'Aspect ratio targets select the 7:4, 4:3 and square crops');
+  assert(desktopUrl.searchParams.get('width') === '1260'
+    && tabletUrl.searchParams.get('width') === '700'
+    && mobileUrl.searchParams.get('width') === '400', 'Responsive widths do not upscale the saved crop dimensions');
+  [desktopUrl, tabletUrl, mobileUrl].forEach((url) => {
+    assert(url.searchParams.getAll('smartcrop').length === 1
+      && url.searchParams.getAll('width').length === 1, 'Responsive commands replace existing crop and width commands');
+    assert(url.search.includes('quality=82&foo=a%2Bb&foo=c'), 'Other modifier encoding, order and duplicates survive art direction');
+  });
+  const responsiveHtml = responsivePicture.outerHTML;
+  decorateDmImages(fixture);
+  assert(fixture.querySelector('picture').outerHTML === responsiveHtml, 'Shared normalization preserves intentional responsive sources');
+  const viewport = document.createElement('iframe');
+  document.body.append(viewport);
+  [599, 600, 899, 900].forEach((width) => {
+    viewport.style.width = `${width}px`;
+    viewport.getBoundingClientRect();
+    const active = responsiveSources.find(
+      (source) => viewport.contentWindow.matchMedia(source.media).matches,
+    );
+    const chosen = new URL(active?.srcset || mobileUrl);
+    const expected = width < 600 ? 'Small' : 'Medium';
+    assert(chosen.searchParams.get('smartcrop') === (width >= 900 ? 'Large' : expected), `Correct crop at the exact ${width}px boundary`);
+  });
+  viewport.remove();
+
+  const decorateWithCrops = (href, available) => {
+    const authoredImage = imageHtml(href, alt);
+    fixture.innerHTML = withCropMetadata(selectedDmImage(snapshot), authoredImage, available);
+    decorateImage(fixture.firstElementChild);
+    return fixture.querySelector('picture');
+  };
+  const renamed = crops.map((item, index) => ({ ...item, name: ['Desktop', 'Arbitrary', 'Mobile'][index] }));
+  const renamedPicture = decorateWithCrops(base, renamed.reverse());
+  assert(new URL(renamedPicture.querySelector('img').src).searchParams.get('smartcrop') === 'Desktop'
+    && new URL(renamedPicture.querySelector('source').srcset).searchParams.get('smartcrop') === 'Mobile', 'Crop names and response order do not imply viewports');
+  const tied = decorateWithCrops(base, [
+    { name: 'Low resolution', width: 200, height: 200 },
+    { name: 'High resolution', width: 800, height: 800 },
+  ]);
+  assert(new URL(tied.querySelector('img').src).searchParams.get('smartcrop') === 'High resolution', 'Equal ratios prefer the higher-resolution crop');
+  const singleCrop = decorateWithCrops(base, [{ name: 'Only crop', width: 400, height: 400 }]);
+  assert([...singleCrop.querySelectorAll('source')].every((source) => new URL(source.srcset).searchParams.get('smartcrop') === 'Only crop'), 'A single available crop can serve all target ratios');
+  [[], undefined].forEach((available) => {
+    let picture;
+    if (available) picture = decorateWithCrops(crop, available);
+    else {
+      fixture.innerHTML = imageHtml(crop, alt);
+      decorateImage(fixture);
+      picture = fixture.querySelector('picture');
+    }
+    assert(picture.querySelectorAll('source').length === 1
+      && new URL(picture.querySelector('source').srcset).searchParams.get('width') === '2000'
+      && new URL(picture.querySelector('img').src).searchParams.get('width') === '750', 'Absent and empty metadata use default responsive widths');
+    assert(new URL(picture.querySelector('source').srcset).searchParams.get('smartcrop') === 'Wide crop', 'Width-only fallback keeps an authored crop');
+  });
+  const presetPicture = decorateWithCrops(`${base}?preset=Hero%20banner&quality=80&width=123`, crops);
+  assert(presetPicture.querySelectorAll('source').length === 1
+    && !new URL(presetPicture.querySelector('img').src).searchParams.has('smartcrop')
+    && presetPicture.querySelector('source').srcset.endsWith('preset=Hero%20banner&quality=80&width=2000'), 'OpenAPI preset overrides crop matching and retains its encoding');
+  const scene7Picture = decorateWithCrops('https://example.scene7.com/is/image/company/shoe:Old?wid=123&qlt=82', crops);
+  assert(scene7Picture.querySelector('source').srcset === 'https://example.scene7.com/is/image/company/shoe:Large?qlt=82&wid=1260'
+    && scene7Picture.querySelector('img').src.endsWith('/shoe:Small?qlt=82&wid=400'), 'Scene7 uses crop suffix and wid instead of OpenAPI commands');
+  const scene7Preset = decorateWithCrops('https://example.scene7.com/is/image/company/shoe?$Hero$&wid=123&qlt=82', crops);
+  assert(scene7Preset.querySelector('source').srcset.endsWith('/shoe?$Hero$&qlt=82&wid=2000')
+    && !scene7Preset.querySelector('img').src.includes(':Small'), 'Scene7 preset token is preserved verbatim in width-only mode');
+  const genericHref = 'https://images.example.com/photo.jpg?quality=80';
+  const genericPicture = decorateWithCrops(genericHref, []);
+  assert(!genericPicture.querySelector('source') && genericPicture.querySelector('img').src === genericHref, 'Unknown delivery services are not assigned unsupported width commands');
+  passed.push('Responsive ratio matching, exact viewport boundaries, width-only fallback, presets and API-specific URL commands');
 
   /* eslint-disable import/no-unresolved -- Exercise the same hosted modules as EW. */
   const [{ getSchema, aem2doc, doc2aem }, { DOMParser: ProseParser, Y }] = await Promise.all([
@@ -155,10 +393,39 @@ try {
   assert(stored.querySelector('a[data-edit-as="image"]').getAttribute('href') === crop, 'Official DA serializer preserves crop and modifiers');
   assert(stored.querySelector('a').title === alt, 'Official DA serializer preserves alt');
   doc.destroy();
+  const linkHtml = imageHtml(crop, alt, { asLink: config.insertAsLink });
+  const linkDocument = new DOMParser().parseFromString(linkHtml, 'text/html');
+  const link = linkDocument.querySelector('a');
+  assert(!link.hasAttribute('data-edit-as') && link.textContent === crop, 'Link mode produces a visible URL without image-edit semantics');
+  const parsedLink = ProseParser.fromSchema(getSchema()).parse(linkDocument.body);
+  const textNode = parsedLink.firstChild.firstChild;
+  assert(textNode.isText && textNode.marks.some((mark) => mark.type.name === 'link' && mark.attrs.href === crop), 'Official EW schema renders link mode as linked text, not an image');
+  const linkDoc = new Y.Doc();
+  aem2doc(`<body><main><div>${linkHtml}</div></main></body>`, linkDoc);
+  const storedLink = new DOMParser().parseFromString(doc2aem(linkDoc), 'text/html');
+  assert(!storedLink.querySelector('[data-edit-as], img')
+    && storedLink.querySelector('a').getAttribute('href') === crop, 'Link mode survives serialization with complete rendition URL');
+  decorateDmImages(storedLink.body);
+  assert(storedLink.querySelector('img').getAttribute('src') === crop, 'Plain delivery link still renders as an image on the site');
+  linkDoc.destroy();
+  const cropDoc = new Y.Doc();
+  aem2doc(`<body><main><div>${metadataHtml}</div></main></body>`, cropDoc);
+  const storedCrops = new DOMParser().parseFromString(doc2aem(cropDoc), 'text/html');
+  const storedBlock = storedCrops.querySelector('.dm-image');
+  assert(storedBlock && readSmartCrops(storedBlock)[1].aspectRatio.width === 4, 'Crop metadata survives official EW save/load serialization');
+  assert(storedBlock.querySelector('a').getAttribute('href') === crop, 'Image URL stays associated with its crop list after serialization');
+  cropDoc.destroy();
+  const cropLinkDoc = new Y.Doc();
+  const linkMetadataHtml = withCropMetadata(selectedDmImage(snapshot), linkHtml, crops);
+  aem2doc(`<body><main><div>${linkMetadataHtml}</div></main></body>`, cropLinkDoc);
+  const storedCropLink = new DOMParser().parseFromString(doc2aem(cropLinkDoc), 'text/html');
+  assert(readSmartCrops(storedCropLink.querySelector('.dm-image')).length === 3
+    && !storedCropLink.querySelector('[data-edit-as]'), 'Link mode also preserves per-image metadata without forcing image semantics');
+  cropLinkDoc.destroy();
   passed.push('Official EW schema and DA serialization roundtrip (hosted dependencies)');
 
   const frame = document.createElement('iframe');
-  frame.hidden = true;
+  frame.style.cssText = 'width: 640px; height: 900px; border: 0';
   const ready = new Promise((resolve) => {
     frame.addEventListener('load', resolve, { once: true });
   });
@@ -168,18 +435,24 @@ try {
   const child = frame.contentWindow;
   const childDoc = frame.contentDocument;
   child.fetch = async (url) => {
+    if (String(url).endsWith('/smartCrops')) return Response.json(cropResponse);
     assert(String(url).startsWith('https://admin.da.live/config/'), 'Wrapper only reads DA config');
     return new Response(JSON.stringify({
       data: [
         { key: 'aem.repositoryId', value: 'author-example.adobeaemcloud.com' },
         { key: 'aem.asset.dm.delivery', value: 'on' },
+        { key: 'aem.assets.image.type', value: 'link' },
       ],
     }));
   };
   let props;
   const rendered = new Promise((resolve) => {
     child.PureJSSelectors = {
-      renderAssetSelector(container, options) { props = options; resolve(); },
+      renderAssetSelector(container, options) {
+        container.innerHTML = '<div><iframe title="Mock Content Advisor"></iframe></div>';
+        props = options;
+        resolve();
+      },
     };
   });
   const append = childDoc.head.append.bind(childDoc.head);
@@ -191,6 +464,10 @@ try {
     }
   };
   const channel = new MessageChannel();
+  const insertions = [];
+  let closeRequests = 0;
+  let resolveSecondInsertion;
+  const secondInserted = new Promise((resolve) => { resolveSecondInsertion = resolve; });
   const inserted = new Promise((resolve) => {
     channel.port1.onmessage = ({ data }) => {
       if (data.action === 'subscribeLiveDocument') {
@@ -198,13 +475,33 @@ try {
           action: 'liveDocument', html: '<body></body>', selection: { blockIndex: null }, editable: true,
         });
       }
-      if (data.action === 'sendHTML') resolve(data.details);
+      if (data.action === 'sendHTML') {
+        insertions.push(data.details);
+        if (data.details?.replace) {
+          channel.port1.postMessage({
+            action: 'sdkResponse',
+            requestId: data.requestId,
+            result: {
+              ok: true, html: data.details.html, selection: { blockIndex: 0 }, editable: true,
+            },
+          });
+        }
+        resolve(data.details);
+        if (insertions.length === 2) resolveSecondInsertion(data.details);
+      }
+      if (data.action === 'closeLibrary') {
+        closeRequests += 1;
+        frame.hidden = true;
+      }
     };
   });
   // The host initializes a plugin after load; let its hosted SDK import finish first.
   await new Promise((resolve) => { setTimeout(resolve, 1000); });
   child.postMessage({
-    ready: true, token: 'mock-token-not-a-credential', context: { org: 'org', site: 'site' },
+    ready: true,
+    token: 'mock-token-not-a-credential',
+    context: { org: 'org', site: 'site' },
+    capabilities: { sendHTMLReplace: 1 },
   }, window.location.origin, [channel.port2]);
   await Promise.race([
     rendered,
@@ -212,6 +509,7 @@ try {
   ]);
   assert(props.featureSet.includes('advisor') && props.featureSet.includes('dynamic-media'), 'Advisor and DM enabled');
   assert(props.selectionType === 'single' && props.hideRepositorySwitcher, 'Controlled single selection');
+  assert(props.noWrap === true && props.rail === false, 'CA uses the non-dialog renderer instead of the SDK focus-containing dialog');
   assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('approved') && field.readOnly)), 'Approved-only filter enabled');
   const asset = {
     'repo:id': 'urn:aaid:aem:test',
@@ -220,16 +518,11 @@ try {
     _embedded: { 'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'rejected' } },
     selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Wide', modifiers: ['width=900'] }],
   };
-  props.handleSelection([asset]);
-  assert(childDoc.querySelector('#selection').hidden, 'EW approval metadata rejects unapproved asset');
-  // eslint-disable-next-line no-underscore-dangle
-  asset._embedded['http://ns.adobe.com/adobecloud/rel/metadata/asset']['dam:assetStatus'] = 'approved';
-  props.handleSelection([asset]);
-  assert(!childDoc.querySelector('#selection').hidden, 'EW approval metadata accepts approved asset');
   await new Promise((resolve, reject) => {
     const deadline = Date.now() + 5000;
     const timer = setInterval(() => {
-      if (!childDoc.querySelector('#insert').disabled) {
+      props.handleSelection([asset]);
+      if (childDoc.querySelector('#status').textContent.includes('not approved')) {
         clearInterval(timer);
         resolve();
       } else if (Date.now() > deadline) {
@@ -238,12 +531,69 @@ try {
       }
     }, 20);
   });
-  childDoc.querySelector('#insert').click();
+  assert(childDoc.querySelector('[role="alert"]'), 'EW approval metadata rejects unapproved asset');
+  assert(!childDoc.querySelector('#selection, #delivery-url, #insert, textarea'), 'No URL preview or second insertion form');
+  [600, 900].forEach((height) => {
+    frame.style.height = `${height}px`;
+    frame.getBoundingClientRect();
+    const selector = childDoc.querySelector('#selector').getBoundingClientRect();
+    const footer = childDoc.querySelector('footer').getBoundingClientRect();
+    assert(Math.abs(selector.bottom - footer.top) < 2
+      && Math.abs(footer.bottom - child.innerHeight) < 2
+      && selector.height > height * 0.7, 'Selector fills the panel above a single compact Select footer at different viewport sizes');
+    assert(Math.abs(childDoc.querySelector('#selector iframe').getBoundingClientRect().height - selector.height) < 2, 'Embedded CA fills its container');
+  });
+  props.handleAssetSelection([asset]);
+  assert(insertions.length === 0, 'Highlighting an asset does not insert before Select');
+  // eslint-disable-next-line no-underscore-dangle
+  asset._embedded['http://ns.adobe.com/adobecloud/rel/metadata/asset']['dam:assetStatus'] = 'approved';
+  props.handleAssetSelection([asset]);
+  const editor = document.createElement('div');
+  editor.contentEditable = 'true';
+  editor.textContent = 'Editable EW stand-in';
+  document.body.prepend(editor);
+  childDoc.querySelector('#select').focus();
+  editor.focus();
+  assert(document.activeElement === editor, 'Focus can move from the open panel to the editor');
+  childDoc.querySelector('#select').click();
+  props.onClose?.();
   const insertedHtml = await inserted;
   assert(insertedHtml.includes('smartcrop=Wide') && insertedHtml.includes('width=900'), 'Entry + real SDK MessageChannel preserve selected rendition');
+  assert(!insertedHtml.includes('data-edit-as'), 'Configured link mode reaches SDK insertion without forcing an image');
+  assert(childDoc.querySelector('#status').textContent.startsWith('Link sent'), 'CA Select sends a link directly without a second click');
+  props.handleAssetSelection([{
+    ...asset,
+    selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Tall', modifiers: ['width=450'] }],
+  }]);
+  childDoc.querySelector('#select').click();
+  props.onClose?.();
+  const secondHtml = await secondInserted;
+  assert(insertions.length === 2 && secondHtml.includes('smartcrop=Tall'), 'The same open panel can insert a second selected rendition');
+  assert(closeRequests === 0 && !frame.hidden, 'CA completion does not close the EW panel');
+  channel.port1.postMessage({
+    action: 'liveDocument', ...snapshot,
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  childDoc.querySelector('#select').click();
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const timer = setInterval(() => {
+      if (childDoc.querySelector('#status').textContent.includes('updated with 3 Smart Crops')) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() > deadline) {
+        clearInterval(timer);
+        reject(new Error(`Guarded plugin insertion failed: ${childDoc.querySelector('#status').textContent}`));
+      }
+    }, 20);
+  });
+  assert(insertions.length === 3 && insertions[2].replace
+    && insertions[2].html.includes('Smart Crops') && insertions[2].html.includes('smartcrop=Tall')
+    && insertions[2].expected.html === snapshot.html, 'Full plugin and real SDK save selected rendition plus discovered metadata in one guarded replacement');
   channel.port1.close();
+  editor.remove();
   frame.remove();
-  passed.push('Full plugin startup with real EW SDK/helpers, mock CA and mock authenticated configuration');
+  passed.push('Full plugin startup, repeated direct insertion without closing EW, and full-height responsive layout');
 
   document.querySelector('#results').textContent = `PASS (${passed.length} groups)\n${passed.join('\n')}`;
   document.body.dataset.result = 'passed';

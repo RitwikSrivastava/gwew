@@ -34,6 +34,7 @@ async function init() {
   const config = await loadRepositoryConfig(context, actions.daFetch);
   const panel = mountPanel({
     actions,
+    insertAsLink: config.insertAsLink,
     resolveSelection: (asset) => resolveImageSelection(asset, config),
   });
   const selectors = await loadSelector();
@@ -42,16 +43,19 @@ async function init() {
     repoConfig: config,
     filterSchema: createImagesOnlyFilterSchema(),
     handleSelection: panel.handleSelection,
-    onClose: () => actions.closeLibrary(),
   });
   await selectors.renderAssetSelector(document.querySelector('#selector'), {
     ...props,
+    // Embed without the SDK dialog's focus containment alongside the EW editor.
+    noWrap: true,
+    rail: false,
+    handleAssetSelection: panel.handleAssetSelection,
     selectionType: 'single',
     hideRepositorySwitcher: true,
     // Do not allow upload/drag insertion to bypass confirmed rendition handling.
     featureSet: ['collections', 'detail-panel', 'advisor', 'dynamic-media'],
   });
-  document.querySelector('#status').textContent = 'Choose an approved image and confirm its rendition in Content Advisor.';
+  document.querySelector('#status').textContent = '';
 }
 
 init().catch((error) => {

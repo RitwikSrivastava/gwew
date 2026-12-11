@@ -1139,6 +1139,31 @@ try {
     && childDoc.querySelector('#video-configurator').getBoundingClientRect().height > child.innerHeight * 0.8,
     'Real EW SDK live selection opens the full-height configurator without any CA asset selection',
   );
+  const liveViewerTabs = childDoc.querySelector('sp-tabs');
+  const checkViewerLayout = async (width, tab) => {
+    frame.style.width = `${width}px`;
+    frame.getBoundingClientRect();
+    childDoc.querySelector(`sp-tab[value="${tab}"]`).click();
+    await liveViewerTabs.updateComplete;
+    const activePanel = childDoc.querySelector(`sp-tab-panel[value="${tab}"]`);
+    const cards = [...activePanel.children].map((card) => card.getBoundingClientRect());
+    assert(
+      cards.every((card, index) => !index
+      || (Math.abs(card.left - cards[index - 1].left) < 1
+        && card.top >= cards[index - 1].bottom)),
+      'Settings groups stack vertically rather than sharing a horizontal flex row',
+    );
+    const scrollingPanel = childDoc.querySelector('#video-configurator');
+    assert(
+      scrollingPanel.scrollWidth <= scrollingPanel.clientWidth
+      && cards.every((card) => card.right <= child.innerWidth),
+      'Both settings tabs fit narrow and wide panels without horizontal scrolling',
+    );
+  };
+  await checkViewerLayout(320, 'behavior');
+  await checkViewerLayout(320, 'appearance');
+  await checkViewerLayout(900, 'behavior');
+  await checkViewerLayout(900, 'appearance');
   childDoc.querySelector('[name="loop"]').checked = false;
   childDoc.querySelector('#select').click();
   await new Promise((resolve, reject) => {

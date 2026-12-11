@@ -1,3 +1,4 @@
+import './vendor/spectrum.min.js';
 import {
   validateVideoConfig, videoDefaults, videoDeliveryUrl, videoStyleFields,
 } from '../../scripts/video-config.js';
@@ -63,30 +64,53 @@ export function videoBlockHtml(href, title, value, block) {
 }
 
 function field(parent, name, title, type = 'text', value = '') {
-  const label = document.createElement('label');
-  const input = document.createElement('input');
-  input.name = name;
-  input.type = type;
-  if (type === 'checkbox') input.checked = value;
-  else input.value = value;
-  label.append(document.createTextNode(title), input);
-  parent.append(label);
+  const tag = type === 'checkbox' ? 'sp-switch' : `sp-${type === 'number' ? 'number-field' : 'textfield'}`;
+  const input = document.createElement(tag);
+  input.setAttribute('name', name);
+  if (type === 'checkbox') {
+    input.checked = value;
+    input.textContent = title;
+    parent.append(input);
+    return input;
+  }
+  input.label = title;
+  if (type === 'number') {
+    input.formatOptions = { maximumFractionDigits: 20, useGrouping: false };
+    input.value = Number(value);
+  } else {
+    input.type = type;
+    input.value = value;
+  }
+  const wrapper = document.createElement('div');
+  wrapper.className = 'video-field';
+  const label = document.createElement('sp-field-label');
+  input.id = `video-field-${crypto.randomUUID()}`;
+  label.setAttribute('for', input.id);
+  label.textContent = title;
+  wrapper.append(label, input);
+  parent.append(wrapper);
   return input;
 }
 
 function selectField(parent, name, title, options, value) {
-  const label = document.createElement('label');
-  const select = document.createElement('select');
-  select.name = name;
+  const wrapper = document.createElement('div');
+  wrapper.className = 'video-field';
+  const label = document.createElement('sp-field-label');
+  const select = document.createElement('sp-picker');
+  select.setAttribute('name', name);
+  select.id = `video-field-${crypto.randomUUID()}`;
+  select.label = title;
+  label.setAttribute('for', select.id);
+  label.textContent = title;
   options.forEach((text) => {
-    const option = document.createElement('option');
+    const option = document.createElement('sp-menu-item');
     option.value = text;
     option.textContent = text;
     select.append(option);
   });
   select.value = value;
-  label.append(document.createTextNode(title), select);
-  parent.append(label);
+  wrapper.append(label, select);
+  parent.append(wrapper);
   return select;
 }
 
@@ -95,7 +119,7 @@ export default function mountVideoConfigurator(root) {
   if (!container) return null;
   const title = document.createElement('h2');
   title.textContent = 'Video viewer';
-  const hint = document.createElement('p');
+  const hint = document.createElement('sp-help-text');
   hint.textContent = 'Configure playback and appearance below. Autoplay with sound may be blocked by the browser.';
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
@@ -120,14 +144,14 @@ export default function mountVideoConfigurator(root) {
   const styles = document.createElement('fieldset');
   const stylesLegend = document.createElement('legend');
   stylesLegend.textContent = 'Viewer appearance';
-  const stylesHint = document.createElement('p');
+  const stylesHint = document.createElement('sp-help-text');
   stylesHint.textContent = 'Leave blank for viewer defaults. Colors accept hex, names, rgb(), or hsl(). Sizes accept px, em, rem, or %. Aspect ratio uses width/height.';
   styles.append(stylesLegend, stylesHint);
   form.append(styles);
   const styleInputs = Object.entries(videoStyleFields).map(([name, definition]) => {
     const input = field(styles, name, definition.label);
     input.placeholder = definition.placeholder;
-    input.maxLength = 100;
+    input.maxlength = 100;
     return input;
   });
   const transition = document.createElement('fieldset');
@@ -137,11 +161,9 @@ export default function mountVideoConfigurator(root) {
   form.append(transition);
   selectField(transition, 'effect', 'Effect', ['fade', 'slide', 'cut', 'none'], 'fade');
   const delay = field(transition, 'delay', 'Hide after seconds (-1 keeps controls visible)', 'number', '2');
-  delay.min = '-1';
-  delay.step = 'any';
+  delay.min = -1;
   const duration = field(transition, 'duration', 'Animation duration in seconds', 'number', '0.5');
-  duration.min = '0';
-  duration.step = 'any';
+  duration.min = 0;
   const captions = document.createElement('fieldset');
   const captionsLegend = document.createElement('legend');
   captionsLegend.textContent = 'Captions and subtitles';
@@ -149,8 +171,10 @@ export default function mountVideoConfigurator(root) {
   form.append(captions);
   field(captions, 'captionsLang', 'Initial caption language (optional)');
   const tracks = document.createElement('div');
-  const add = document.createElement('button');
+  const add = document.createElement('sp-button');
   add.type = 'button';
+  add.variant = 'secondary';
+  add.dataset.action = 'add-caption';
   add.textContent = 'Add caption track';
   captions.append(tracks, add);
   const addTrack = (track = {}) => {
@@ -163,38 +187,52 @@ export default function mountVideoConfigurator(root) {
     field(row, 'language', 'Language code', 'text', track.language || '').required = true;
     selectField(row, 'kind', 'Kind', ['subtitles', 'captions'], track.kind || 'subtitles');
     field(row, 'default', 'Default track', 'checkbox', track.default === true);
-    const remove = document.createElement('button');
+    const remove = document.createElement('sp-button');
     remove.type = 'button';
+    remove.variant = 'negative';
+    remove.treatment = 'outline';
+    remove.dataset.action = 'remove-caption';
     remove.textContent = 'Remove track';
     remove.addEventListener('click', () => row.remove());
     row.append(remove);
     tracks.append(row);
   };
   add.addEventListener('click', () => addTrack());
+  const control = (name) => form.querySelector(`[name="${name}"]`);
   return {
     show(visible) { container.hidden = !visible; },
     reset(value = {}) {
       const config = validateVideoConfig(value);
-      Object.keys(labels).forEach((key) => { form.elements[key].checked = config[key]; });
+      Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
       styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
-      [form.elements.effect.value, delay.value, duration.value] = config.transition.split(',');
-      form.elements.captionsLang.value = config.captionsLang;
+      const [effect, hideDelay, animationDuration] = config.transition.split(',');
+      control('effect').value = effect;
+      delay.value = Number(hideDelay);
+      duration.value = Number(animationDuration);
+      control('captionsLang').value = config.captionsLang;
       tracks.replaceChildren();
       config.captions.forEach(addTrack);
     },
     read() {
-      if (!form.reportValidity()) throw new Error('Complete the video configuration fields before selecting.');
+      const missing = [...form.querySelectorAll('sp-textfield')].find(
+        (input) => input.required && !input.value.trim(),
+      );
+      if (missing) {
+        missing.invalid = true;
+        missing.focus();
+        throw new Error(`Complete ${missing.label.toLowerCase()} before saving.`);
+      }
       const config = Object.fromEntries(Object.keys(labels).map(
-        (key) => [key, form.elements[key].checked],
+        (key) => [key, control(key).checked],
       ));
-      config.transition = `${form.elements.effect.value},${delay.value},${duration.value}`;
+      config.transition = `${control('effect').value},${delay.value},${duration.value}`;
       config.styles = Object.fromEntries(styleInputs.filter((input) => input.value.trim()).map(
         (input) => [input.name, input.value.trim()],
       ));
-      config.captionsLang = form.elements.captionsLang.value.trim();
+      config.captionsLang = control('captionsLang').value.trim();
       config.captions = [...tracks.children].map((row) => Object.fromEntries(
-        [...row.querySelectorAll('input, select')].map((input) => [
-          input.name, input.type === 'checkbox' ? input.checked : input.value.trim(),
+        [...row.querySelectorAll('[name]')].map((input) => [
+          input.getAttribute('name'), input.localName === 'sp-switch' ? input.checked : input.value.trim(),
         ]),
       ));
       return validateVideoConfig(config);

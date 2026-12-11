@@ -159,6 +159,16 @@ See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtim
 
 ## Local checks and limits
 
+The configurator and footer use locally served Spectrum Web Components.
+Only the required components are pinned in `devDependencies`; published video
+blocks do not import them. `tools/content-advisor/vendor/` contains the checked-in
+browser bundle and dependency license notices, so deployment has no build step
+and does not rely on a component CDN or changes to EW.
+
+After updating Spectrum packages, run `npm ci` and `npm run vendor:spectrum`,
+then commit the regenerated bundle and notices with `package-lock.json`.
+Do not edit generated vendor files manually.
+
 Run `npx -y @adobe/aem-cli up` from the repository. Open EW with `?ref=local`
 before the hash and allow local-network access for da.live when prompted.
 EW Layout uses hosted branch code even with `?ref=local`. Push the same changes

@@ -15,6 +15,15 @@
   padding: 8px 12px;
 }
 
+.content-advisor > sp-theme {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--spectrum-gray-800, #222);
+  background: var(--spectrum-gray-100, #fff);
+}
+
 .content-advisor #status:empty {
   display: none;
 }
@@ -45,38 +54,6 @@
   border-top: 1px solid #ddd;
 }
 
-.content-advisor #select {
-  padding: 8px 24px;
-  border: 0;
-  border-radius: 20px;
-  background: #5050e8;
-  color: #fff;
-  font: inherit;
-  cursor: pointer;
-}
-
-.content-advisor #select:disabled {
-  background: #eee;
-  color: #777;
-  cursor: default;
-}
-
-.content-advisor #choose-asset {
-  padding: 8px 16px;
-  border: 1px solid #777;
-  border-radius: 20px;
-  background: #fff;
-  color: #222;
-  font: inherit;
-  cursor: pointer;
-}
-
-.content-advisor #choose-asset:focus-visible,
-.content-advisor #select:focus-visible {
-  outline: 2px solid #222;
-  outline-offset: 2px;
-}
-
 .content-advisor #status[role="alert"] {
   color: #b40000;
 }
@@ -104,28 +81,38 @@
   font-size: 16px;
 }
 
-.content-advisor #video-configurator p {
+.content-advisor #video-configurator sp-help-text {
+  display: block;
   margin: 4px 0 8px;
 }
 
 .content-advisor #video-configurator fieldset {
-  margin: 8px 0;
-  border: 1px solid #ddd;
+  margin: 16px 0;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--spectrum-gray-300, #ddd);
+  border-radius: 8px;
 }
 
-.content-advisor #video-configurator label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 6px 0;
+.content-advisor #video-configurator legend {
+  padding: 0 4px;
+  font-weight: 600;
 }
 
-.content-advisor #video-configurator input:not([type="checkbox"]),
-.content-advisor #video-configurator select {
+.content-advisor #video-configurator .video-field {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 12px;
+}
+
+.content-advisor #video-configurator sp-switch {
+  display: block;
+  margin: 4px 0;
+}
+
+.content-advisor #video-configurator sp-textfield,
+.content-advisor #video-configurator sp-number-field,
+.content-advisor #video-configurator sp-picker {
   box-sizing: border-box;
-  width: 45%;
+  width: 100%;
   min-width: 0;
-  padding: 4px;
-  font: inherit;
 }

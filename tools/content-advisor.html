@@ -8,12 +8,14 @@
     <script type="module" src="./content-advisor/entry.js"></script>
   </head>
   <body class="content-advisor">
-    <p id="status" role="status">Connecting to Experience Workspace...</p>
-    <div id="selector"></div>
-    <section id="video-configurator" aria-label="Video viewer configuration" hidden></section>
-    <footer>
-      <button id="choose-asset" type="button" hidden>Choose another asset</button>
-      <button id="select" type="button" disabled>Select</button>
-    </footer>
+    <sp-theme color="light" scale="medium">
+      <p id="status" role="status">Connecting to Experience Workspace...</p>
+      <div id="selector"></div>
+      <section id="video-configurator" aria-label="Video viewer configuration" hidden></section>
+      <footer>
+        <sp-button id="choose-asset" variant="secondary" type="button" hidden>Choose another asset</sp-button>
+        <sp-button id="select" variant="accent" type="button" disabled>Select</sp-button>
+      </footer>
+    </sp-theme>
   </body>
 </html>

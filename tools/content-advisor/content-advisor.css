@@ -40,6 +40,7 @@
   display: flex;
   flex: none;
   justify-content: flex-end;
+  gap: 8px;
   padding: 8px 12px;
   border-top: 1px solid #ddd;
 }
@@ -60,6 +61,17 @@
   cursor: default;
 }
 
+.content-advisor #choose-asset {
+  padding: 8px 16px;
+  border: 1px solid #777;
+  border-radius: 20px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  cursor: pointer;
+}
+
+.content-advisor #choose-asset:focus-visible,
 .content-advisor #select:focus-visible {
   outline: 2px solid #222;
   outline-offset: 2px;
@@ -79,6 +91,12 @@
 
 .content-advisor #video-configurator[hidden] {
   display: none;
+}
+
+.content-advisor #video-configurator.editing {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
 }
 
 .content-advisor #video-configurator h2 {

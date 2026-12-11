@@ -65,7 +65,8 @@ async function init() {
     // Do not allow upload/drag insertion to bypass confirmed rendition handling.
     featureSet: ['collections', 'detail-panel', 'advisor', 'dynamic-media'],
   });
-  document.querySelector('#status').textContent = '';
+  const status = document.querySelector('#status');
+  if (status.getAttribute('role') !== 'alert') status.textContent = '';
 }
 
 init().catch((error) => {

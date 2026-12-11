@@ -5,8 +5,11 @@ Use the Content Advisor panel to select a video and configure playback, layout,
 appearance, control-bar transitions, and WebVTT captions before clicking **Select**.
 
 The panel inserts this block at the cursor, or updates a selected DM Video block
-using EW's guarded replacement. Reselecting the same asset in an existing block
-restores its saved settings. Selecting a different asset starts with defaults.
+using EW's guarded replacement. With CCA open, selecting an existing DM Video
+in EW Layout opens its saved settings directly. Click **Update video** to save
+without choosing the asset again, or **Choose another asset** to replace it.
+**Back to video settings** reloads saved settings, discarding unsaved edits.
+Selecting a different asset starts with defaults.
 
 | DM Video | |
 | --- | --- |

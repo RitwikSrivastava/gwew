@@ -137,8 +137,17 @@ updated with guarded replacement; otherwise a new block is sent to the cursor.
 Do not select a DM Image as a video destination. Both asset types require
 delivery approval on author-tier repositories.
 
-Reselect the same video while the cursor is in its DM Video block to restore
-and edit saved options. A different asset resets the controls to viewer defaults.
+With CCA open, select a DM Video block in EW Layout to open its saved
+configuration directly. The configurator replaces the asset browser; click
+**Update video** to save changes to that selected block without choosing the
+asset again. Repeated document notifications for the unchanged block preserve
+in-progress edits. Selecting a different block loads that block's settings.
+Read-only documents cannot be updated.
+
+Click **Choose another asset** to return to the asset browser and replace the
+selected video's asset; **Back to video settings** reloads its saved settings.
+Changing modes discards unsaved configuration edits. A different asset resets
+the controls to viewer defaults.
 Captions have an HTTPS WebVTT URL, label, language, kind, and optional default.
 Autoplay remains subject to browser policies. Overlays, chapters, arbitrary
 viewer parameters, custom delivery domains, and Scene7 videos are not included.

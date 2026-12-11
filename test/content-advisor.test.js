@@ -655,9 +655,120 @@ try {
   videoSubscriber({ ...videoSnapshot, editable: false });
   await videoPanel.handleSelection([videoAsset]);
   assert(!videoInsertion && fixture.querySelector('[role="alert"]'), 'Read-only documents reject video insertion');
+  videoSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
   videoPanel.handleAssetSelection([documentedAsset]);
   assert(fixture.querySelector('#video-configurator').hidden, 'Image selection hides the video configurator');
   passed.push('Video URL resolution, configuration UI, captions, validation, new insertion, guarded reconfiguration and rendering');
+
+  fixture.innerHTML = '<p id="status"></p><div id="selector"></div>'
+    + '<section id="video-configurator" hidden></section>'
+    + '<button id="choose-asset" hidden>Choose another asset</button><button id="select" disabled>Select</button>';
+  const firstLayoutVideo = replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"');
+  const otherVideoHref = videoHref.replace('video-test', 'other-video');
+  const otherLayoutVideo = videoBlockHtml(otherVideoHref, 'Other video', {
+    muted: true, styles: { '--dm-accent-color': '#123456' },
+  }).replace('class="dm-video"', 'class="dm-video" data-block-index="98"');
+  const layoutSnapshot = {
+    html: firstLayoutVideo + otherLayoutVideo,
+    editable: true,
+    selection: { blockIndex: 0 },
+  };
+  let layoutSubscriber;
+  let assetResolutions = 0;
+  let rejectVideoUpdate = false;
+  const layoutUpdates = [];
+  const layoutPanel = mountPanel({
+    root: fixture,
+    resolveSelection: () => {
+      assetResolutions += 1;
+      return { href: videoHref, alt, isVideo: true };
+    },
+    actions: {
+      subscribeLiveDocument(callback) { layoutSubscriber = callback; },
+      sendHTML(htmlValue, options) {
+        layoutUpdates.push({ html: htmlValue, ...options });
+        return Promise.resolve(rejectVideoUpdate ? { ok: false, error: 'conflict' } : { ok: true });
+      },
+    },
+  });
+  layoutSubscriber({ ...layoutSnapshot, selection: { blockIndex: null } });
+  layoutPanel.handleAssetSelection([documentedAsset]);
+  layoutSubscriber(layoutSnapshot);
+  assert(
+    fixture.querySelector('#selector').hidden && !fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#video-configurator').classList.contains('editing')
+    && fixture.querySelector('#select').textContent === 'Update video'
+    && !fixture.querySelector('#select').disabled
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#ff6600',
+    'Layout selection replaces the asset browser with saved video settings without selecting an asset',
+  );
+  layoutPanel.handleAssetSelection([]);
+  fixture.querySelector('[name="loop"]').checked = false;
+  fixture.querySelector('[name="--dm-accent-color"]').value = '#654321';
+  const updatedLayoutSnapshot = { ...layoutSnapshot, html: `${layoutSnapshot.html}<p>Unrelated edit</p>` };
+  layoutSubscriber(updatedLayoutSnapshot);
+  assert(
+    !fixture.querySelector('[name="loop"]').checked
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#654321',
+    'Repeated selection and unrelated document updates preserve unsaved configurator edits',
+  );
+  await layoutPanel.handleSelection([]);
+  const savedLayoutVideo = new DOMParser().parseFromString(layoutUpdates[0].html, 'text/html').querySelector('.dm-video');
+  assert(
+    assetResolutions === 0 && layoutUpdates.length === 1 && layoutUpdates[0].replace
+    && layoutUpdates[0].expected.html === updatedLayoutSnapshot.html
+    && layoutUpdates[0].expected.blockIndex === 0
+    && savedLayoutVideo.querySelector('a').href === videoHref
+    && readVideoConfig(savedLayoutVideo).styles['--dm-accent-color'] === '#654321',
+    'Updating a selected Layout video preserves its asset and uses guarded replacement, not CA resolution',
+  );
+  const secondLayoutSnapshot = { ...layoutSnapshot, selection: { blockIndex: 1 } };
+  layoutSubscriber(secondLayoutSnapshot);
+  assert(fixture.querySelector('[name="--dm-accent-color"]').value === '#123456'
+    && !fixture.querySelector('[name="loop"]').checked, 'Selecting another video loads that block rather than the previous draft');
+  layoutSubscriber({ ...secondLayoutSnapshot, editable: false });
+  await layoutPanel.handleSelection([]);
+  assert(
+    fixture.querySelector('#select').disabled && layoutUpdates.length === 1,
+    'Read-only Layout selection cannot update an existing video',
+  );
+  layoutSubscriber(secondLayoutSnapshot);
+  fixture.querySelector('#choose-asset').click();
+  assert(!fixture.querySelector('#selector').hidden && fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#select').disabled, 'Choose another asset opens the picker and clears stale asset selections');
+  layoutPanel.handleAssetSelection([videoAsset]);
+  fixture.querySelector('#choose-asset').click();
+  assert(
+    fixture.querySelector('#selector').hidden
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#123456',
+    'Back to video settings restores the selected block without replacing its asset',
+  );
+  fixture.querySelector('#choose-asset').click();
+  layoutPanel.handleAssetSelection([videoAsset]);
+  await layoutPanel.handleSelection([videoAsset]);
+  assert(
+    assetResolutions === 1 && layoutUpdates[1].expected.blockIndex === 1
+    && new DOMParser().parseFromString(layoutUpdates[1].html, 'text/html').querySelector('a').href === videoHref,
+    'Choosing a different asset still replaces the selected video through normal approval resolution',
+  );
+  layoutSubscriber({ ...layoutSnapshot, selection: { blockIndex: null } });
+  assert(
+    !fixture.querySelector('#selector').hidden && fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#choose-asset').hidden && fixture.querySelector('#select').disabled,
+    'Leaving a video block restores the picker without leaving a stale update action enabled',
+  );
+  layoutSubscriber({ ...layoutSnapshot, html: firstLayoutVideo.replace(videoHref, 'https://untrusted.example/play') });
+  assert(fixture.querySelector('#status').getAttribute('role') === 'alert'
+    && fixture.querySelector('#select').disabled, 'Invalid saved video URLs do not enable direct updates');
+  layoutSubscriber(layoutSnapshot);
+  rejectVideoUpdate = true;
+  await layoutPanel.handleSelection([]);
+  assert(
+    fixture.querySelector('#status').textContent.includes('could not confirm')
+    && fixture.querySelector('#status').textContent.includes('conflict'),
+    'A rejected guarded video update is reported rather than silently treated as a save',
+  );
+  passed.push('Layout-selected video editing, draft preservation, block switching, picker navigation, and guarded updates');
 
   /* eslint-disable import/no-unresolved -- Exercise the same hosted modules as EW. */
   const [{ getSchema, aem2doc, doc2aem }, { DOMParser: ProseParser, Y }] = await Promise.all([
@@ -884,14 +995,18 @@ try {
   channel.port1.postMessage({
     action: 'liveDocument',
     editable: true,
-    selection: { blockIndex: 0 },
+    selection: { blockIndex: null },
     html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"'),
   });
+  channel.port1.postMessage({ action: 'liveSelection', selection: { blockIndex: 0 } });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  const approvedVideo = { ...asset, ...videoAsset, selectedMedia: [] };
-  props.handleAssetSelection([approvedVideo]);
-  assert(!childDoc.querySelector('#video-configurator').hidden
-    && childDoc.querySelector('[name="autoplay"]').checked, 'Full wrapper displays and restores video settings');
+  assert(
+    !childDoc.querySelector('#video-configurator').hidden && childDoc.querySelector('#selector').hidden
+    && childDoc.querySelector('[name="autoplay"]').checked
+    && childDoc.querySelector('#select').textContent === 'Update video'
+    && childDoc.querySelector('#video-configurator').getBoundingClientRect().height > child.innerHeight * 0.8,
+    'Real EW SDK live selection opens the full-height configurator without any CA asset selection',
+  );
   childDoc.querySelector('[name="loop"]').checked = false;
   childDoc.querySelector('#select').click();
   await new Promise((resolve, reject) => {
@@ -912,6 +1027,12 @@ try {
       && !readVideoConfig(savedVideo).loop && readVideoConfig(savedVideo).captions.length === 1,
     'Full plugin and real EW SDK save the configured video URL and caption JSON together',
   );
+  channel.port1.postMessage({
+    action: 'liveSelection', selection: { blockIndex: null },
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert(!childDoc.querySelector('#selector').hidden && childDoc.querySelector('#video-configurator').hidden
+    && childDoc.querySelector('#select').disabled, 'Real EW SDK deselection returns to the picker without a stale insert');
   channel.port1.close();
   editor.remove();
   frame.remove();

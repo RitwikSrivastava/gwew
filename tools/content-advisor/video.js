@@ -96,7 +96,7 @@ export default function mountVideoConfigurator(root) {
   const title = document.createElement('h2');
   title.textContent = 'Video viewer';
   const hint = document.createElement('p');
-  hint.textContent = 'Configure this video, then click Select. Autoplay with sound may be blocked by the browser.';
+  hint.textContent = 'Configure playback and appearance below. Autoplay with sound may be blocked by the browser.';
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
   container.append(title, hint, form);

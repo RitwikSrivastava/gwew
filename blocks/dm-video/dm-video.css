@@ -1,18 +1,8 @@
-.dm-video iframe {
+.dm-video .dm-video-player {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border: 0;
-}
-
-body.dm-video {
-  margin: 0;
   background: #000;
-}
-
-.dm-video .dm-video-player {
-  width: 100%;
-  height: 100dvh;
 }
 
 .dm-video [role="alert"] {

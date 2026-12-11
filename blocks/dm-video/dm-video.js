@@ -1,23 +1,66 @@
-import { readVideoConfig, videoDeliveryUrl } from '../../scripts/video-config.js';
+import { readVideoConfig, videoDeliveryUrl, videoViewerParams } from '../../scripts/video-config.js';
 
-export default function decorate(block) {
+const viewerLoaders = new Map();
+
+function loadViewer(url) {
+  const src = `${url.origin}/adobe/assets/urn:aaid:aem:dmviewers-html5/as/DMVideoViewer.js`;
+  if (!viewerLoaders.has(src)) {
+    const script = document.createElement('script');
+    script.src = src;
+    const loaded = new Promise((resolve, reject) => {
+      script.onload = () => {
+        const Viewer = window.dmviewers?.VideoViewer;
+        if (typeof Viewer === 'function') resolve(Viewer);
+        else reject(new Error('The Adobe video viewer is unavailable.'));
+      };
+      script.onerror = () => reject(new Error('The Adobe video viewer could not be loaded.'));
+    }).catch((error) => {
+      viewerLoaders.delete(src);
+      script.remove();
+      throw error;
+    });
+    viewerLoaders.set(src, loaded);
+    document.head.append(script);
+  }
+  return viewerLoaders.get(src);
+}
+
+export default async function decorate(block) {
   const config = readVideoConfig(block);
   const row = [...block.children].find((item) => item.children.length !== 2
     || item.firstElementChild.textContent.trim().toLowerCase() !== 'viewer config');
   const link = row?.querySelector('a[href]');
   if (!link) throw new Error('DM Video requires a video delivery link.');
-  const frame = document.createElement('iframe');
-  const { href } = videoDeliveryUrl(link.href);
-  const player = new URL('../../tools/dm-video-player.html', import.meta.url);
-  player.hash = new URLSearchParams({ url: href, config: JSON.stringify(config) }).toString();
-  frame.src = player.href;
+  const url = videoDeliveryUrl(link.href);
+  const params = videoViewerParams(url.href, config);
+  const container = document.createElement('div');
+  container.id = `dm-video-${crypto.randomUUID()}`;
+  container.className = 'dm-video-player';
+  container.setAttribute('role', 'group');
   const title = link.title?.trim();
-  frame.title = title && title !== link.href ? title : 'Video player';
-  frame.loading = 'lazy';
-  frame.allow = 'autoplay; fullscreen; picture-in-picture';
-  frame.allowFullscreen = true;
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
-  frame.referrerPolicy = 'strict-origin-when-cross-origin';
-  frame.dataset.viewerConfig = JSON.stringify(config);
-  block.replaceChildren(frame);
+  container.setAttribute('aria-label', title && title !== link.href ? title : 'Video player');
+  container.dataset.viewerConfig = JSON.stringify(config);
+  block.replaceChildren(container);
+  try {
+    const Viewer = await loadViewer(url);
+    if (!container.isConnected) return;
+    const viewer = new Viewer({ containerId: container.id, params });
+    const player = await viewer.init();
+    if (!container.isConnected) {
+      player?.dispose?.();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!container.isConnected) {
+        observer.disconnect();
+        player?.dispose?.();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  } catch {
+    const message = document.createElement('p');
+    message.setAttribute('role', 'alert');
+    message.textContent = 'This video could not be loaded. Check its delivery URL, viewer availability, and access permissions.';
+    container.replaceChildren(message);
+  }
 }

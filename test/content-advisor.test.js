@@ -437,6 +437,7 @@ try {
     && viewerParams.language === 'en'
     && viewerParams.sources.DASH === videoHref.replace('/play', '/manifest.mpd')
     && viewerParams.sources.HLS === videoHref.replace('/play', '/manifest.m3u8')
+    && viewerParams.posterimage === videoHref.replace('/play', '/as/thumbnail.jpeg?preferwebp=true')
     && Array.isArray(viewerParams.captions), 'Embed API receives normalized playback/layout keys, caption objects, language, and asset manifests');
   await rejects(() => validateVideoConfig({ controls: 'false' }), 'String booleans are rejected');
   await rejects(() => validateVideoConfig({ transition: 'slide,-2,0.3' }), 'Invalid transition delays are rejected');
@@ -456,13 +457,94 @@ try {
     && !fixture.querySelector('not'), 'Viewer Config is ordinary escaped JSON text');
   decorateDmImages(fixture);
   assert(fixture.querySelector('a') && !fixture.querySelector('img'), 'Shared image normalization leaves video URLs alone');
-  decorateVideo(fixture.firstElementChild);
-  const playerFrame = fixture.querySelector('iframe');
-  const frameOptions = new URLSearchParams(new URL(playerFrame.src).hash.slice(1));
-  assert(frameOptions.get('url') === videoHref
-    && JSON.parse(frameOptions.get('config')).muted
-    && playerFrame.title === alt
-    && !fixture.textContent.includes('Viewer Config'), 'DM Video renders an isolated player with saved configuration and a descriptive title');
+  const appendHead = document.head.append.bind(document.head);
+  const originalViewers = window.dmviewers;
+  const embeds = [];
+  const loaderRequests = [];
+  let failedLoader = false;
+  let failedInit = false;
+  let pauseInit = false;
+  let finishInit;
+  let disposedPlayers = 0;
+  class MockVideoViewer {
+    constructor(options) {
+      this.options = options;
+      embeds.push(options);
+    }
+
+    async init() {
+      if (failedInit) throw new Error('Viewer initialization failed');
+      const video = document.createElement('video');
+      document.getElementById(this.options.containerId).append(video);
+      if (pauseInit) await new Promise((resolve) => { finishInit = resolve; });
+      return {
+        dispose() { video.remove(); disposedPlayers += 1; },
+      };
+    }
+  }
+  document.head.append = (...elements) => {
+    elements.forEach((element) => {
+      if (element.tagName !== 'SCRIPT' || !element.src.endsWith('/DMVideoViewer.js')) {
+        appendHead(element);
+        return;
+      }
+      loaderRequests.push(element.src);
+      window.dmviewers = { VideoViewer: MockVideoViewer };
+      queueMicrotask(() => (failedLoader ? element.onerror() : element.onload()));
+    });
+  };
+  try {
+    const firstVideoBlock = fixture.firstElementChild;
+    const secondVideoBlock = firstVideoBlock.cloneNode(true);
+    fixture.append(secondVideoBlock);
+    await Promise.all([decorateVideo(firstVideoBlock), decorateVideo(secondVideoBlock)]);
+    const containers = [...fixture.querySelectorAll('.dm-video-player')];
+    assert(
+      !fixture.querySelector('iframe') && fixture.querySelectorAll('video').length === 2
+      && containers[0].id !== containers[1].id
+      && embeds.every((embed) => document.getElementById(embed.containerId)),
+      'Concurrent videos use the direct embed constructor with distinct inline containers, not iframes',
+    );
+    assert(loaderRequests.length === 1
+      && loaderRequests[0] === 'https://delivery-example.adobeaemcloud.com/adobe/assets/urn:aaid:aem:dmviewers-html5/as/DMVideoViewer.js'
+      && embeds[0].params.sources.DASH === viewerParams.sources.DASH
+      && embeds[0].params.posterimage === viewerParams.posterimage
+      && embeds[0].params.captions[0].language === 'en'
+      && embeds[0].params.muted && !embeds[0].params.controls
+      && containers[0].getAttribute('aria-label') === alt
+      && JSON.parse(containers[0].dataset.viewerConfig).muted
+      && !fixture.textContent.includes('Viewer Config'), 'One shared delivery loader receives media URLs derived from /play and options from saved JSON');
+    fixture.replaceChildren();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    assert(disposedPlayers === 2, 'Removing inline players disposes viewer resources');
+
+    const retryHtml = videoBlockHtml(videoHref.replace('delivery-example', 'delivery-retry'), alt, {});
+    failedLoader = true;
+    fixture.innerHTML = retryHtml;
+    await decorateVideo(fixture.firstElementChild);
+    assert(fixture.querySelector('[role="alert"]'), 'Delivery loader failures are visible');
+    failedLoader = false;
+    fixture.innerHTML = retryHtml;
+    await decorateVideo(fixture.firstElementChild);
+    assert(fixture.querySelector('video') && loaderRequests.length === 3, 'A failed loader is retried rather than cached permanently');
+    failedInit = true;
+    fixture.innerHTML = videoHtml;
+    await decorateVideo(fixture.firstElementChild);
+    assert(fixture.querySelector('[role="alert"]'), 'Embed initialization failures are visible');
+    failedInit = false;
+    pauseInit = true;
+    fixture.innerHTML = videoHtml;
+    const lateInitialization = decorateVideo(fixture.firstElementChild);
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    const disposedBeforeRemoval = disposedPlayers;
+    fixture.replaceChildren();
+    finishInit();
+    await lateInitialization;
+    assert(disposedPlayers === disposedBeforeRemoval + 1, 'A viewer removed during initialization is disposed when initialization finishes');
+  } finally {
+    document.head.append = appendHead;
+    window.dmviewers = originalViewers;
+  }
   fixture.innerHTML = '<div class="dm-video wide" data-block-index="97">'
     + '<div><div>Video</div><div>Old</div></div></div>';
   const videoSnapshot = {

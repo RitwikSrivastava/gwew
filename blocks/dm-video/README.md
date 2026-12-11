@@ -22,7 +22,7 @@ Image custom-origin/base-path overrides do not enable custom video hosts.
 
 Playback settings are booleans. `isLetterBoxed` keeps the whole video visible;
 `responsive` adapts controls, `fill` fills the player container, and `fluid`
-lets the viewer adapt its height. The outer player frame is 16:9.
+lets the viewer adapt its height. The inline player container is 16:9.
 Browsers may block autoplay, especially when unmuted.
 
 `transition` uses `effect,delay,duration`, with times in seconds. Effects are
@@ -34,16 +34,23 @@ Each caption track contains `src` (public HTTPS WebVTT URL), `label`,
 optionally chooses the initial language. The caption host must permit the
 browser's cross-origin requests. No credentials accompany authored tracks.
 
-The block embeds `/tools/dm-video-player.html` in its own frame. That page loads
-the delivery host's `DMVideoViewer.js` and initializes the documented JavaScript
-API with the asset's HLS/DASH manifests and validated viewer options. The saved
-link remains `/play`; configuration stays in its own JSON row. Captions are
+The block uses the viewer's direct embed API, not an iframe. It loads
+`DMVideoViewer.js` from the saved `/play` URL's delivery origin and calls
+`new dmviewers.VideoViewer({ containerId, params }).init()` in a uniquely named
+container inside the block. The loader is shared by videos on the same delivery
+host. Removing a block disposes its initialized player.
+
+The `/play` asset path supplies `/manifest.mpd`, `/manifest.m3u8`, and
+`/as/thumbnail.jpeg?preferwebp=true`. The saved JSON supplies viewer parameters.
+No asset IDs, delivery hosts, or presets are hardcoded. The block does not fetch
+or execute the HTML returned by `/play`. The saved link remains `/play`;
+configuration stays in its own JSON row. Captions are
 passed as an array, not URL-encoded JSON: the supplied viewer implementation
 only accepts caption arrays through its JavaScript configuration, despite the
 URL-parameter documentation. `captionsLang` maps to the implementation's
 `language` parameter.
 
-No CCA SDK or authoring UI loads on published pages. The Adobe viewer loader,
+No CA selector SDK or CCA authoring UI loads on published pages. The Adobe viewer loader,
 its bundles, the asset, and caption URLs must be accessible to visitors.
 Loading/initialization failures show a message; normal playback failures are
 handled by the Adobe viewer. Wait for EW autosave, then preview and publish.

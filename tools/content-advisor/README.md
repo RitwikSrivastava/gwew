@@ -127,8 +127,8 @@ so repeat normalization preserves them. Other blocks keep their existing behavio
 Choose a video to reveal the **Video viewer** configurator below the selector.
 Set playback, layout, control-bar transition, and captions/subtitles, then click
 the same **Select** button. Highlighting a video does not insert it.
-The controls live in this repository's EW wrapper, alongside Adobe's hosted CCA;
-they do not require changes to the hosted CCA extension.
+The controls live in CCA (this repository's Custom Content Advisor wrapper),
+alongside Adobe's hosted CA; they do not require changes to Adobe's hosted picker.
 
 The wrapper saves a **DM Video** block with the asset's
 `https://delivery-p...-e....adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play`
@@ -148,7 +148,8 @@ See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtim
 
 Run `npx -y @adobe/aem-cli up` from the repository. Open EW with `?ref=local`
 before the hash and allow local-network access for da.live when prompted.
-Deploy the same code for Layout preview if EW is still using a remote code ref.
+EW Layout uses hosted branch code even with `?ref=local`. Push the same changes
+to a feature branch and use `?ref=<branch-name>` to test them in Layout.
 `/test/content-advisor.html` runs deterministic mock-selection and block tests.
 
 The selector requires the current user's IMS access and Content Advisor

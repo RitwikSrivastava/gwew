@@ -124,21 +124,19 @@ With CCA open, click a DM Image in Layout to select the block and open its edito
 The Layout crop editor reads the asset's public OpenAPI `/metadata` endpoint.
 It combines the original image dimensions with the named crops' normalized
 positions and sizes. Choose **Crop** and drag/resize its preview rectangle
-or open **Exact crop coordinates** to enter original-image pixels. Editing is
-proportion-preserving; the saved target aspect ratio still drives responsive selection.
+or enter original-image pixels directly. Editing is freeform; the saved target
+aspect ratio still drives responsive selection.
 
 Click **+** at the far right of the crop selector to add a custom crop. Provide
-a unique name and a shape or custom positive whole-pixel target dimensions, then
-click **Add crop**. It fits that shape to the selected rectangle, or the full image
-when no delivered crops exist. Adjust its framing and save the block normally.
+a unique name and positive whole-pixel target dimensions, then click **Add crop**.
+It starts with the selected rectangle, or the full image when no delivered crops
+exist. Adjust its rectangle and save the block normally.
 The addition form must be completed or cancelled before saving or changing crops.
 New crops are stored only in this block's JSON, not in asset metadata.
-**Edit shape** is available only for custom entries and keeps their name fixed.
-Apply the shape or cancel without changing the existing draft.
 
 Saving adds a validated `crop` rectangle to the corresponding **Smart Crops**
 entry, including `x`, `y`, `width`, `height`, `sourceWidth`, and `sourceHeight`.
-Use **Save image settings**, then wait for autosave. **Restore original Smart Crop**
+Use **Save image settings**, then wait for autosave. **Revert to delivered crop**
 removes the selected override and restores its delivered target dimensions,
 proportions when saved.
 The image URL and other crop entries remain associated with the same block.
@@ -166,17 +164,15 @@ so repeat normalization preserves them. Other blocks keep their existing behavio
 
 ### Transform and adjust an image
 
-Selecting DM Image opens **Transform** and **Adjust** tabs. Transform retains the
-crop editor and adds proportion-preserving reframing, crop-based zoom, click-to-center
-framing, frame fit and flip/rotation controls. Adjust provides brightness,
+Selecting DM Image opens **Crop** and **Adjust** tabs. Crop is the original
+freeform editor: choose a crop, drag/resize its rectangle or edit visible pixel
+fields, add a crop with **+**, and revert delivered crops. There are no shape,
+lock, zoom or extra reframing controls. Adjust keeps frame fit, flip/rotation, brightness,
 contrast, saturation, black-and-white, blur, opacity and optional tint.
-Changes remain drafts across tabs. One image area switches between **Edit crop**
-and **Preview result**, never showing both images together. The named crop selector
-stays above it. Preview screen sizes only simulate responsive selection; they
-identify the displayed crop without changing which crop is being edited.
-**Reframe crop** and **Display settings - all crops** separate per-crop edits
-from global fit/orientation controls. Shape choices live only in the custom
-crop create/edit form, not in a second selector competing with **Crop**.
+Changes remain drafts across tabs. Crop shows the original image for positioning;
+Adjust shows the delivered-image preview. The two images are never displayed
+together. Preview screen sizes only simulate responsive selection and identify
+the displayed crop without changing which crop is being edited.
 
 **Save image settings** atomically saves Smart Crops and an allowlisted
 **Image Config** JSON row. Configuration applies to all responsive sources.
@@ -187,7 +183,8 @@ renditions do not inherit old Image Config. Existing unconfigured images retain
 their original delivery behavior.
 
 The coordinate stage remains untransformed and uses original-image pixels.
-Crop aspect locks are saved per crop; pixel rounding may differ by one pixel.
+Previously saved crop locks remain readable but are cleared when the crop is
+edited with the restored freeform controls.
 DM background color, brand preset discovery and component text overlays are not
 part of this editor. See the [DM Image guide](../../blocks/dm-image/README.md#transform-and-adjust-in-cca)
 for configuration and delivery details.

@@ -13,12 +13,6 @@ function node(tag, text, attributes = {}) {
 export default function mountImageSettings(section, onChange) {
   let values = {};
   const preview = node('figure', '', { class: 'image-settings-preview' });
-  const views = node('div', '', { class: 'image-settings-views', role: 'group', 'aria-label': 'Image view' });
-  const cropButton = node('sp-button', 'Edit crop', { variant: 'secondary', size: 's', 'data-image-view': 'crop' });
-  const resultButton = node('sp-button', 'Preview result', { variant: 'secondary', size: 's', 'data-image-view': 'result' });
-  views.append(cropButton, resultButton);
-  const cropView = node('div', '', { class: 'image-settings-crop-view' });
-  const resultView = node('div', '', { class: 'image-settings-result' });
   const previewMode = node('sp-picker', '', {
     id: 'image-preview-screen', label: 'Preview screen size', 'aria-label': 'Preview screen size',
   });
@@ -28,40 +22,28 @@ export default function mountImageSettings(section, onChange) {
   const previewContext = node('p', '', { class: 'image-settings-preview-context' });
   const previewImage = node('img', '', { alt: 'Dynamic Media delivery preview' });
   const previewStatus = node('p', '', { role: 'status', class: 'image-settings-preview-status' });
-  resultView.append(
+  preview.append(
     node('sp-field-label', 'Preview screen size (does not change your edits)', { for: previewMode.id }),
     previewMode,
     previewContext,
     previewImage,
     previewStatus,
   );
-  preview.append(views, resultView, cropView);
-  const showView = (value) => {
-    cropView.hidden = value !== 'crop';
-    resultView.hidden = value !== 'result';
-    cropButton.setAttribute('aria-pressed', String(value === 'crop'));
-    resultButton.setAttribute('aria-pressed', String(value === 'result'));
-  };
-  resultButton.addEventListener('click', () => showView('result'));
-  showView('crop');
-  const tabs = node('sp-tabs', '', { selected: 'transform', size: 'm' });
+  const tabs = node('sp-tabs', '', { selected: 'crop', size: 'm' });
   tabs.auto = true;
   tabs.label = 'Image settings';
   const panels = {};
-  ['Transform', 'Adjust'].forEach((title) => {
+  ['Crop', 'Adjust'].forEach((title) => {
     const value = title.toLowerCase();
     const tab = node('sp-tab', '', { value, label: title });
     panels[value] = node('sp-tab-panel', '', { value });
     tabs.append(tab, panels[value]);
   });
-  tabs.addEventListener('change', (event) => {
-    if (event.target === tabs) showView(tabs.selected === 'adjust' ? 'result' : 'crop');
-  });
-  cropButton.addEventListener('click', () => { tabs.selected = 'transform'; showView('crop'); });
-  section.append(preview, tabs);
+  section.append(tabs);
+  panels.adjust.append(preview);
   const display = node('fieldset', '', { class: 'image-settings-display' });
   display.append(node('legend', 'Display settings - all crops'));
-  panels.transform.append(display);
+  panels.adjust.append(display);
   const controls = new Map();
   const changed = () => { onChange(); };
   const select = (name, label, choices) => {
@@ -81,7 +63,7 @@ export default function mountImageSettings(section, onChange) {
     ['0', 'No rotation'], ['90', '90 degrees'], ['180', '180 degrees'], ['270', '270 degrees'],
   ]);
   select('flip', 'Flip', [['none', 'None'], ['h', 'Horizontal'], ['v', 'Vertical'], ['hv', 'Both']]);
-  display.append(node('p', 'These settings apply to every crop. Use Preview result to see the delivered image.'));
+  display.append(node('p', 'These settings apply to every crop. Cropping is edited separately in Crop.'));
   Object.entries(imageAdjustments).forEach(([name, definition]) => {
     const field = node('div', '', { class: 'image-settings-field image-settings-slider-field' });
     const slider = node('sp-slider', '', { name, 'data-image-setting': name });
@@ -181,16 +163,14 @@ export default function mountImageSettings(section, onChange) {
   previewImage.addEventListener('load', () => { previewStatus.textContent = 'Delivery preview only. Save to update the page.'; });
   previewImage.addEventListener('error', () => { previewStatus.textContent = 'Delivery preview unavailable. Check the delivery URL and access permissions.'; });
   return {
-    transform: panels.transform,
-    cropView,
-    editCrop() { tabs.selected = 'transform'; showView('crop'); },
+    crop: panels.crop,
+    editCrop() { tabs.selected = 'crop'; },
     reset(href, config) {
       clearTimeout(timer);
       source = undefined;
       previewImage.removeAttribute('src');
       previewMode.value = 'selected';
-      tabs.selected = 'transform';
-      showView('crop');
+      tabs.selected = 'crop';
       resetValues(config ?? (imageHasPreset(href) ? {} : imageConfigFromUrl(href)));
     },
     setDisabled(disabled) {

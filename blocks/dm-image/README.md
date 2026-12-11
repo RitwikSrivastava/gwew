@@ -72,7 +72,7 @@ from `assetMetadata`, and converts the named `repositoryMetadata.smartcrops`
 rectangles from normalized coordinates to original-image pixels.
 
 Choose **Crop** and move its rectangle by dragging it, or resize using
-its bottom-right corner. Open **Exact crop coordinates** to edit **Left (px)**, **Top (px)**,
+its bottom-right corner. Edit **Left (px)**, **Top (px)**,
 **Crop width (px)**, and **Crop height (px)** with the Spectrum controls.
 Click **Save image settings** to update that block's **Smart Crops** JSON with
 EW's guarded replacement, then wait for autosave. Saving refreshes the live
@@ -83,18 +83,13 @@ after the refresh still fail EW's exact-content guard.
 **Back to image settings** reloads saved settings, discarding unsaved edits.
 
 Use **+** at the right of **Crop** to add a block-local crop. Enter a
-unique name and choose its shape or custom whole-pixel target dimensions, then click
+unique name and positive whole-pixel target dimensions, then click
 **Add crop**. The target ratio determines responsive crop selection. The new
-crop fits the chosen shape around the selected rectangle, or the full original
-image if no delivered crops exist. Adjust it with the existing rectangle/coordinate tools
+crop starts with the selected rectangle, or the full original image if no
+delivered crops exist. Adjust it with the existing rectangle/coordinate tools
 and click **Save image settings**. **Cancel** discards only the pending addition.
 Finish or cancel the addition before saving or switching crops. New crops
 never modify asset metadata.
-
-The selector identifies delivered **Smart Crop** and block-local **Custom**
-entries. Only custom entries expose **Edit shape**, which reopens the shape form
-without changing the crop name. **Apply shape** updates just that custom entry;
-**Cancel** retains its previous shape and framing.
 
 An edited entry keeps its existing name, target dimensions, and aspect ratio,
 and adds an optional rectangle:
@@ -116,8 +111,8 @@ and adds an optional rectangle:
 }
 ```
 
-Reframing always preserves the selected rectangle's proportions. Existing saved
-rectangles are retained rather than reshaped on load. Responsive crop selection
+Editing is freeform: changing width does not automatically change height.
+Existing saved rectangles are retained rather than reshaped on load. Responsive crop selection
 still uses each entry's target aspect ratio, not the edited rectangle's ratio.
 Coordinates must be finite integers. Rectangles must have positive dimensions
 and remain within the original image bounds. The saved source dimensions allow
@@ -128,7 +123,7 @@ For an edited entry, OpenAPI delivery uses `crop=x,y,width,height` instead of
 Smart Crop delivery. Other entries and unrelated URL modifiers are preserved.
 Overrides belong only to this block; the asset's delivered Smart Crops are not
 modified. Existing entries without `crop` retain their previous behavior.
-**Restore original Smart Crop** removes the override and restores the delivered
+**Revert to delivered crop** removes the override and restores the delivered
 target dimensions and proportions when saved.
 Metadata failures are shown explicitly and do not erase saved overrides.
 If the preview cannot load but metadata succeeds, coordinate editing remains
@@ -139,30 +134,23 @@ metadata; Scene7 delivery remains supported but has no metadata crop editor.
 
 ### Transform and adjust in CCA
 
-The image editor has **Transform** and **Adjust** tabs. Switching tabs retains
+The image editor has **Crop** and **Adjust** tabs. Switching tabs retains
 both drafts, and **Save image settings** saves them together with the same guarded
 replacement used for crops.
 
-The single **Crop** selector stays above a single image area. **Edit crop**
-shows the original image with its editable rectangle; **Preview result** replaces
-it with the delivered image. Preview screen sizes only simulate responsive
-selection and identify which crop is displayed; they never change the crop being
-edited. Shape choices appear only when adding or editing a custom crop. The separate
-**Display settings - all crops** group affects every responsive rendition.
+**Crop** restores the original selector, **+**, original-image rectangle,
+visible pixel fields and Revert button. Dragging and resizing are freeform.
+There are no shape selectors, lock switches, zoom sliders, shape-edit actions or
+extra preview modes in this tab. Older crop metadata remains readable; editing a
+formerly locked crop clears that obsolete lock.
 
-**Transform** includes natural proportions, fill-frame and show-entire-image fit
-modes, clockwise rotation in 90-degree steps, and horizontal/vertical flipping.
-Width/height edits and corner resizing change both dimensions together, rounded
-to whole pixels and bounded by the source. New or reshaped custom crops store
-`lockAspectRatio: true`; older saved crop metadata remains compatible.
-There is no second shape selector or lock switch outside the custom crop form.
-Zoom changes the selected crop's
-rectangle around its center; it does not use a server-side scale command.
-Zoom is relative to the current crop and returns to 1 after manual coordinate
-edits or reopening; the resulting crop rectangle remains saved. Click
-the original image outside the rectangle to center the crop on that subject.
+**Adjust** has its own delivered-image preview and the global display settings:
+natural proportions, fill-frame and fit-entire-crop modes, clockwise rotation in
+90-degree steps, and horizontal/vertical flipping. Preview screen sizes only
+simulate responsive selection and identify which crop is displayed; they never
+change the crop being edited. Only the active tab's image is shown.
 
-**Adjust** provides brightness, contrast, saturation, blur and opacity sliders,
+Adjust also provides brightness, contrast, saturation, blur and opacity sliders,
 black-and-white, and an optional tint color. Individual resets restore each
 adjustment. **Reset image settings** restores global fit, orientation and
 adjustments but retains crop rectangles. Neutral modifiers are omitted, not sent

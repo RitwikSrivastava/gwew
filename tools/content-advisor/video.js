@@ -201,38 +201,117 @@ function colorPicker(input, definition) {
   return () => { sync(); close(); };
 }
 
-function sizeSlider(input, definition) {
+function styleSlider(parent, name, definition) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'video-field video-slider-field';
   const slider = document.createElement('sp-slider');
-  slider.dataset.style = input.name;
+  slider.dataset.style = name;
   slider.variant = 'filled';
-  slider.labelVisibility = 'value';
-  input.before(slider);
-  let unit = 'em';
-  const sync = () => {
-    const match = (input.value.trim() || definition.placeholder)
-      .match(/^(\d+(?:\.\d+)?|\.\d+)(px|em|rem|%)$/);
-    slider.disabled = !match || Number(match[1]) <= 0;
-    if (slider.disabled) return;
-    const value = Number(match[1]);
-    [, , unit] = match;
-    const [min, max, step] = {
-      em: [0.5, 3, 0.05], rem: [0.5, 3, 0.05], px: [8, 48, 1], '%': [50, 300, 5],
-    }[unit];
-    slider.min = Math.min(min, value);
-    slider.max = Math.max(max, value);
-    slider.step = step;
-    slider.label = `${definition.label} (${unit})`;
-    slider.value = value;
+  const reset = document.createElement('sp-button');
+  reset.type = 'button';
+  reset.variant = 'secondary';
+  reset.treatment = 'outline';
+  reset.size = 's';
+  reset.textContent = 'Reset';
+  reset.dataset.resetStyle = name;
+  reset.setAttribute('aria-label', `Reset ${definition.label.toLowerCase()} to viewer default`);
+  const ratio = definition.type === 'ratio';
+  const preview = document.createElement('div');
+  const shape = document.createElement('span');
+  const proportions = document.createElement('span');
+  const ratioLabel = (value) => {
+    const quarters = value * 4;
+    if (!Number.isInteger(quarters)) return `${Number(value.toPrecision(3))}:1`;
+    let divisor = 1;
+    if (quarters % 2 === 0) divisor = 2;
+    if (quarters % 4 === 0) divisor = 4;
+    return `${quarters / divisor}:${4 / divisor}`;
   };
-  const updateValue = () => {
-    input.value = `${Number(slider.value.toFixed(2))}${unit}`;
-    input.invalid = false;
+  if (ratio) {
+    preview.className = 'video-shape-preview';
+    preview.setAttribute('role', 'img');
+    shape.className = 'video-play-shape';
+    proportions.className = 'video-shape-ratio';
+    preview.append(shape, proportions);
+    wrapper.append(preview);
+    slider.labelVisibility = 'text';
+    slider.getAriaHandleText = (value) => ratioLabel(value).replace(':', ' to ');
+  }
+  wrapper.append(slider);
+  if (ratio) {
+    const endpoints = document.createElement('div');
+    endpoints.className = 'video-shape-endpoints';
+    endpoints.setAttribute('aria-hidden', 'true');
+    ['Tall (1:4)', 'Wide (4:1)'].forEach((label) => {
+      const endpoint = document.createElement('span');
+      endpoint.textContent = label;
+      endpoints.append(endpoint);
+    });
+    wrapper.append(endpoints);
+  }
+  wrapper.append(reset);
+  parent.append(wrapper);
+  let stored = '';
+  let unit = 'em';
+  const updatePreview = (value = slider.value) => {
+    if (!ratio) return;
+    shape.style.width = `${Math.min(128, 56 * value)}px`;
+    shape.style.aspectRatio = String(value);
+    proportions.textContent = ratioLabel(value);
+    preview.setAttribute('aria-label', `Play-button shape preview, ${proportions.textContent}`);
+  };
+  const control = {
+    name,
+    get value() { return stored; },
+    set value(value) {
+      stored = value;
+      const resolved = value || definition.placeholder;
+      let numeric;
+      let range;
+      if (ratio) {
+        const [width, height = 1] = resolved.split('/').map(Number);
+        numeric = width / height;
+        range = [0.25, 4, 0.25];
+        slider.label = 'Play-button shape';
+      } else {
+        const match = resolved.match(/^(\d+(?:\.\d+)?|\.\d+)(px|em|rem|%)$/);
+        numeric = Number(match[1]);
+        [, , unit] = match;
+        range = {
+          em: [0.5, 3, 0.05], rem: [0.5, 3, 0.05], px: [8, 48, 1], '%': [50, 300, 5],
+        }[unit];
+        slider.label = `${definition.label} (${unit})`;
+      }
+      const [min, max, step] = range;
+      slider.min = ratio ? min : Math.min(min, numeric);
+      slider.max = ratio ? max : Math.max(max, numeric);
+      slider.step = step;
+      slider.value = numeric;
+      reset.disabled = !stored;
+      updatePreview();
+    },
+  };
+  const updateValue = (event) => {
+    const range = event.composedPath().find(
+      (element) => element.localName === 'input' && element.type === 'range',
+    );
+    const current = range ? Number(range.value) : slider.value;
+    const stepped = Math.round(current / slider.step) * slider.step;
+    const value = ratio
+      ? Math.min(slider.max, Math.max(slider.min, stepped))
+      : Number(current.toFixed(2)) || current;
+    stored = ratio ? `${value}/1` : `${value}${unit}`;
+    reset.disabled = false;
+    updatePreview(value);
   };
   slider.addEventListener('input', updateValue);
   slider.addEventListener('change', updateValue);
-  input.addEventListener('input', sync);
-  sync();
-  return sync;
+  reset.addEventListener('click', () => {
+    control.value = '';
+    slider.focus();
+  });
+  control.value = '';
+  return control;
 }
 
 export default function mountVideoConfigurator(root) {
@@ -280,16 +359,18 @@ export default function mountVideoConfigurator(root) {
   const stylesLegend = document.createElement('legend');
   stylesLegend.textContent = 'Viewer appearance';
   const stylesHint = document.createElement('sp-help-text');
-  stylesHint.textContent = 'Leave blank for viewer defaults. Colors accept hex, names, rgb(), or hsl(). Sizes accept px, em, rem, or %. Aspect ratio uses width/height.';
+  stylesHint.textContent = 'Choose colors, adjust sizes, and preview the play-button shape. Reset sliders or leave text fields blank for viewer defaults.';
   styles.append(stylesLegend, stylesHint);
   panels.appearance.append(styles);
   const stylePreviews = [];
   const styleInputs = Object.entries(videoStyleFields).map(([name, definition]) => {
+    if (definition.type === 'length' || definition.type === 'ratio') {
+      return styleSlider(styles, name, definition);
+    }
     const input = field(styles, name, definition.label);
     input.placeholder = definition.placeholder;
     input.maxlength = 100;
     if (definition.type === 'color') stylePreviews.push(colorPicker(input, definition));
-    if (definition.type === 'length') stylePreviews.push(sizeSlider(input, definition));
     return input;
   });
   const transition = document.createElement('fieldset');

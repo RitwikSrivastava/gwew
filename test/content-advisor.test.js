@@ -665,12 +665,30 @@ try {
   );
   const controlSizeSlider = fixture.querySelector('sp-slider[data-style="--dm-control-bar-scale"]');
   const playSizeSlider = fixture.querySelector('sp-slider[data-style="--dm-big-play-scale"]');
+  const shapeSlider = fixture.querySelector('sp-slider[data-style="--dm-big-play-aspect-ratio"]');
+  assert(
+    !fixture.querySelector('sp-textfield[name="--dm-control-bar-scale"], sp-textfield[name="--dm-big-play-scale"], sp-textfield[name="--dm-big-play-aspect-ratio"]'),
+    'Size and shape sliders replace raw text fields instead of duplicating them',
+  );
   const changeSlider = async (slider, value) => {
     await slider.updateComplete;
     const range = slider.shadowRoot.querySelector('input[type="range"]');
     range.value = value;
     range.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   };
+  await shapeSlider.updateComplete;
+  const shapeRange = shapeSlider.shadowRoot.querySelector('input[type="range"]');
+  shapeRange.value = '0.25';
+  shapeRange.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  assert(
+    fixture.querySelector('.video-shape-ratio').textContent === '1:4',
+    'Shape preview follows native slider input immediately, before the change event',
+  );
+  await shapeSlider.updateComplete;
+  assert(
+    shapeRange.value === '0.25',
+    'Preview updates do not overwrite the native slider position during keyboard or drag input',
+  );
   const accentSwatch = accentControl.closest('.video-color-field').querySelector('sp-swatch');
   await accentSwatch.updateComplete;
   accentSwatch.click();
@@ -700,13 +718,19 @@ try {
   );
   await changeSlider(controlSizeSlider, '1.5');
   await changeSlider(playSizeSlider, '2');
+  await changeSlider(shapeSlider, '1.25');
+  assert(
+    parseFloat(fixture.querySelector('.video-play-shape').style.aspectRatio) === 1.25
+    && fixture.querySelector('.video-shape-preview').getAttribute('aria-label').includes('5:4'),
+    'Changing the shape slider updates the play-button preview and accessible ratio',
+  );
   fixture.querySelector('[name="--dm-big-play-border-radius"]').value = '50%';
   behaviorTab.click();
   await viewerTabs.updateComplete;
   assert(
     autoplayControl.checked && fixture.querySelector('[name="muted"]').checked
     && accentControl.value === 'rgba(255, 0, 0, 0.25)'
-    && fixture.querySelector('[name="--dm-control-bar-scale"]').value === '1.5em',
+    && controlSizeSlider.value === 1.5 && shapeSlider.value === 1.25,
     'Switching settings tabs preserves playback, colors, and slider drafts',
   );
   accentControl.value = 'not-a-color';
@@ -736,6 +760,7 @@ try {
     && readVideoConfig(insertedVideo).styles['--dm-big-play-border-radius'] === '50%'
     && readVideoConfig(insertedVideo).styles['--dm-control-bar-scale'] === '1.5em'
     && readVideoConfig(insertedVideo).styles['--dm-big-play-scale'] === '2em'
+    && readVideoConfig(insertedVideo).styles['--dm-big-play-aspect-ratio'] === '1.25/1'
     && !('--dm-icon-color' in readVideoConfig(insertedVideo).styles)
     && readVideoConfig(insertedVideo).transition.startsWith('slide,')
     && readVideoConfig(insertedVideo).captions[0].language === 'en'
@@ -747,20 +772,67 @@ try {
     && fixture.querySelector('[name="--dm-accent-color"]').value === '#ff6600'
     && controlSizeSlider.value === 1.2 && playSizeSlider.value === 1.5
     && fixture.querySelector('[name="src"]').value === viewerConfig.captions[0].src, 'Reselecting the existing asset restores its saved configuration');
-  const exactSize = fixture.querySelector('[name="--dm-control-bar-scale"]');
-  exactSize.value = '24px';
-  exactSize.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-  controlSizeSlider.value = 25;
-  controlSizeSlider.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-  assert(exactSize.value === '25px', 'Size sliders retain authored CSS units instead of silently converting them');
+  const preciseStyles = {
+    ...viewerConfig.styles,
+    '--dm-control-bar-scale': '96px',
+    '--dm-big-play-scale': '1.234567rem',
+    '--dm-big-play-aspect-ratio': '3/1.63332',
+  };
+  videoSubscriber({
+    ...videoSnapshot,
+    html: videoBlockHtml(videoHref, alt, { ...viewerConfig, styles: preciseStyles })
+      .replace('class="dm-video"', 'class="dm-video" data-block-index="97"'),
+  });
+  await videoPanel.handleSelection([videoAsset]);
+  const preciseVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(preciseVideo).styles['--dm-control-bar-scale'] === '96px'
+    && readVideoConfig(preciseVideo).styles['--dm-big-play-scale'] === '1.234567rem'
+    && readVideoConfig(preciseVideo).styles['--dm-big-play-aspect-ratio'] === '3/1.63332'
+    && controlSizeSlider.max >= 96,
+    'Untouched sliders preserve exact saved units, ratios, precision, and values outside the default range',
+  );
+  await changeSlider(controlSizeSlider, '25');
   fixture.querySelector('[name="loop"]').checked = false;
   fixture.querySelector('[name="--dm-accent-color"]').value = '';
   await videoPanel.handleSelection([videoAsset]);
   assert(
     videoOptions.replace && videoOptions.expected.blockIndex === 0
     && !readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).loop
+    && readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles['--dm-control-bar-scale'] === '25px'
     && !('--dm-accent-color' in readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles),
     'Existing DM Video replacement is guarded, saves edited options, and clears blank style overrides',
+  );
+  fixture.querySelector('[data-reset-style="--dm-control-bar-scale"]').click();
+  fixture.querySelector('[data-reset-style="--dm-big-play-aspect-ratio"]').click();
+  await videoPanel.handleSelection([videoAsset]);
+  const resetVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    !('--dm-control-bar-scale' in readVideoConfig(resetVideo).styles)
+    && !('--dm-big-play-aspect-ratio' in readVideoConfig(resetVideo).styles)
+    && readVideoConfig(resetVideo).styles['--dm-big-play-scale'] === '1.234567rem'
+    && controlSizeSlider.value === 1,
+    'Reset restores viewer defaults by removing only the selected slider overrides',
+  );
+  videoSubscriber({
+    ...videoSnapshot,
+    html: videoBlockHtml(videoHref, alt, {
+      styles: { '--dm-big-play-aspect-ratio': '8/1' },
+    }).replace('class="dm-video"', 'class="dm-video" data-block-index="97"'),
+  });
+  await videoPanel.handleSelection([videoAsset]);
+  const customShape = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(customShape).styles['--dm-big-play-aspect-ratio'] === '8/1',
+    'An untouched legacy shape outside the new slider range is not overwritten',
+  );
+  await changeSlider(shapeSlider, '3.75');
+  await videoPanel.handleSelection([videoAsset]);
+  const boundedShape = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(boundedShape).styles['--dm-big-play-aspect-ratio'] === '3.75/1'
+    && shapeSlider.min === 0.25 && shapeSlider.max === 4,
+    'Editing a legacy shape still uses the fixed 1:4 to 4:1 quarter-step slider range',
   );
   videoInsertion = undefined;
   videoSubscriber({ ...videoSnapshot, editable: false });

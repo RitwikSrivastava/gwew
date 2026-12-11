@@ -193,8 +193,13 @@ color. Leave a field blank to use the viewer default. Overrides are saved under
 `styles` in the same JSON and scoped to the individual video.
 Click a color swatch to open its Spectrum picker: saturation/brightness area,
 hue slider, and opacity slider. Exact CSS values remain editable in the text field.
-Control-bar and play-button sizes have horizontal Spectrum sliders; their CSS
-fields remain available for exact values and `em`, `rem`, `px`, or `%` units.
+Control-bar and play-button sizes use horizontal Spectrum sliders without
+duplicate text fields. Saved `em`, `rem`, `px`, or `%` units and exact values
+are preserved until a slider is adjusted.
+Play-button shape uses a Tall-to-Wide slider with a live shape preview instead
+of a raw aspect-ratio field. It ranges from 1:4 to 4:1 in 0.25 ratio increments.
+Existing ratios are preserved until adjusted.
+Each slider's **Reset** button removes its override and restores the viewer default.
 See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.
 
 ## Local checks and limits

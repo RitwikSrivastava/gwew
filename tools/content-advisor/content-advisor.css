@@ -68,3 +68,46 @@
 .content-advisor #status[role="alert"] {
   color: #b40000;
 }
+
+.content-advisor #video-configurator {
+  flex: none;
+  max-height: 45dvh;
+  padding: 8px 12px;
+  overflow: auto;
+  border-top: 1px solid #ddd;
+}
+
+.content-advisor #video-configurator[hidden] {
+  display: none;
+}
+
+.content-advisor #video-configurator h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.content-advisor #video-configurator p {
+  margin: 4px 0 8px;
+}
+
+.content-advisor #video-configurator fieldset {
+  margin: 8px 0;
+  border: 1px solid #ddd;
+}
+
+.content-advisor #video-configurator label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0;
+}
+
+.content-advisor #video-configurator input:not([type="checkbox"]),
+.content-advisor #video-configurator select {
+  box-sizing: border-box;
+  width: 45%;
+  min-width: 0;
+  padding: 4px;
+  font: inherit;
+}

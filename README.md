@@ -9,6 +9,8 @@ Your project's description...
 
 For authoring a Dynamic Media delivery URL as an image block, see
 [DM Image](blocks/dm-image/README.md).
+For videos with playback, layout, transition, and caption settings, see
+[DM Video](blocks/dm-video/README.md).
 For selecting approved assets with Smart Crops, presets, and modifiers in EW,
 see the [Content Advisor wrapper](tools/content-advisor/README.md).
 

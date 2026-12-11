@@ -1,4 +1,6 @@
-import { imageHtml, resolveImageSelection, selectedDeliveryUrl } from '../tools/content-advisor/selection.js';
+import {
+  imageHtml, resolveAssetSelection, resolveImageSelection, selectedDeliveryUrl,
+} from '../tools/content-advisor/selection.js';
 import mountPanel from '../tools/content-advisor/panel.js';
 import loadRepositoryConfig from '../tools/content-advisor/config.js';
 import { decorateDmImages } from '../scripts/dm-images.js';
@@ -7,6 +9,9 @@ import decorateCards from '../blocks/cards/cards.js';
 import decorateColumns from '../blocks/columns/columns.js';
 import { discoverSmartCrops, selectedDmImage, withCropMetadata } from '../tools/content-advisor/smart-crops.js';
 import { readSmartCrops } from '../scripts/smart-crops.js';
+import { readVideoConfig, validateVideoConfig, videoViewerParams } from '../scripts/video-config.js';
+import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
+import decorateVideo from '../blocks/dm-video/dm-video.js';
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const rejects = async (run, message) => {
@@ -71,6 +76,30 @@ try {
   )));
   assert(config.assetOrigin === 'delivery-site.adobeaemcloud.com' && config.approvedOnly, 'Site overrides org; force approved');
   assert(config.insertAsLink, 'Link site setting selects plain URL insertion');
+  const siteSettings = {
+    data: [
+      { key: 'aem.repositoryId', value: 'author-site.adobeaemcloud.com' },
+      { key: 'aem.asset.dm.delivery', value: 'on' },
+      { key: 'aem.assets.image.type', value: 'link' },
+    ],
+  };
+  const siteOnlyConfig = await loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => (
+    url.endsWith('/org/') ? new Response('', { status: 403 }) : Response.json(siteSettings)
+  ));
+  assert(
+    siteOnlyConfig.assetOrigin === 'delivery-site.adobeaemcloud.com'
+      && siteOnlyConfig.insertAsLink && siteOnlyConfig.approvedOnly,
+    'Denied optional organization configuration does not block authorized site settings',
+  );
+  await rejects(() => loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => (
+    url.endsWith('/org/') ? Response.json(siteSettings) : new Response('', { status: 403 })
+  )), 'Site configuration access denial remains fatal even when organization settings are readable');
+  await Promise.all([401, 503].map((status) => rejects(
+    () => loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => (
+      url.endsWith('/org/') ? new Response('', { status }) : Response.json(siteSettings)
+    )),
+    'Organization authentication and service failures are not swallowed',
+  )));
   const legacyConfig = await loadRepositoryConfig({ org: 'org', site: 'site' }, async () => new Response(JSON.stringify({
     ':type': 'multi-sheet',
     ':names': ['settings'],
@@ -377,6 +406,128 @@ try {
   assert(!genericPicture.querySelector('source') && genericPicture.querySelector('img').src === genericHref, 'Unknown delivery services are not assigned unsupported width commands');
   passed.push('Responsive ratio matching, exact viewport boundaries, width-only fallback, presets and API-specific URL commands');
 
+  const videoHref = 'https://delivery-example.adobeaemcloud.com/adobe/assets/urn:aaid:aem:video-test/play';
+  const videoAsset = {
+    'repo:id': 'urn:aaid:aem:video-test',
+    'repo:name': 'sample.mp4',
+    'dc:format': 'video/mp4',
+  };
+  const resolvedVideo = resolveAssetSelection(videoAsset, { ...config, tierType: 'delivery' });
+  assert(resolvedVideo.isVideo && !resolvedVideo.isImage && resolvedVideo.href === videoHref.replace('delivery-example', 'delivery-site'), 'Video selection uses the configured delivery host and /play, not an image URL');
+  await rejects(() => resolveAssetSelection(videoAsset, config), 'Video also requires author-tier delivery approval');
+  await rejects(() => resolveImageSelection(videoAsset, { ...config, tierType: 'delivery' }), 'Image-only resolver stays image-only');
+  const viewerConfig = validateVideoConfig({
+    autoplay: true,
+    muted: true,
+    loop: true,
+    controls: false,
+    isLetterBoxed: false,
+    transition: 'slide,-1,0.3',
+    captionsLang: 'en',
+    captions: [{
+      src: 'https://captions.example.com/english.vtt?version=2',
+      label: 'English <not markup>',
+      language: 'en',
+      kind: 'captions',
+      default: true,
+    }],
+  });
+  const viewerParams = videoViewerParams(videoHref, viewerConfig);
+  assert(viewerParams.autoplay && !viewerParams.controls && !viewerParams.isletterboxed
+    && viewerParams.language === 'en'
+    && viewerParams.sources.DASH === videoHref.replace('/play', '/manifest.mpd')
+    && viewerParams.sources.HLS === videoHref.replace('/play', '/manifest.m3u8')
+    && Array.isArray(viewerParams.captions), 'Embed API receives normalized playback/layout keys, caption objects, language, and asset manifests');
+  await rejects(() => validateVideoConfig({ controls: 'false' }), 'String booleans are rejected');
+  await rejects(() => validateVideoConfig({ transition: 'slide,-2,0.3' }), 'Invalid transition delays are rejected');
+  await rejects(() => validateVideoConfig({ customcss: 'https://example.com/style.css' }), 'Unconfigured viewer options cannot bypass the UI');
+  await rejects(() => validateVideoConfig({
+    // eslint-disable-next-line no-script-url -- Rejected regression payload.
+    captions: [{ ...viewerConfig.captions[0], src: 'javascript:alert(1)' }],
+  }), 'Unsafe caption URL rejected');
+  await rejects(() => validateVideoConfig({
+    captions: [viewerConfig.captions[0], viewerConfig.captions[0]],
+  }), 'Multiple default tracks are rejected');
+  await rejects(() => videoViewerParams('https://untrusted.example/adobe/assets/urn:aaid:aem:test/play', {}), 'Untrusted viewer hosts rejected');
+  await rejects(() => videoViewerParams(`${videoHref}?controls=false`, {}), 'Query parameters cannot silently override JSON configuration');
+  const videoHtml = videoBlockHtml(videoHref, alt, viewerConfig);
+  fixture.innerHTML = videoHtml;
+  assert(readVideoConfig(fixture.firstElementChild).captions[0].label.includes('<not markup>')
+    && !fixture.querySelector('not'), 'Viewer Config is ordinary escaped JSON text');
+  decorateDmImages(fixture);
+  assert(fixture.querySelector('a') && !fixture.querySelector('img'), 'Shared image normalization leaves video URLs alone');
+  decorateVideo(fixture.firstElementChild);
+  const playerFrame = fixture.querySelector('iframe');
+  const frameOptions = new URLSearchParams(new URL(playerFrame.src).hash.slice(1));
+  assert(frameOptions.get('url') === videoHref
+    && JSON.parse(frameOptions.get('config')).muted
+    && playerFrame.title === alt
+    && !fixture.textContent.includes('Viewer Config'), 'DM Video renders an isolated player with saved configuration and a descriptive title');
+  fixture.innerHTML = '<div class="dm-video wide" data-block-index="97">'
+    + '<div><div>Video</div><div>Old</div></div></div>';
+  const videoSnapshot = {
+    editable: true,
+    selection: { blockIndex: 0 },
+    html: fixture.innerHTML,
+  };
+  assert(selectedDmVideo(videoSnapshot)?.classList.contains('wide'), 'Video destination uses EW block ordinal');
+  const authoredVideoBlock = selectedDmVideo(videoSnapshot);
+  const replacementVideo = videoBlockHtml(videoHref, alt, viewerConfig, authoredVideoBlock);
+  fixture.innerHTML = replacementVideo;
+  const clearedVideo = videoBlockHtml(videoHref, alt, {}, fixture.firstElementChild);
+  fixture.innerHTML = clearedVideo;
+  assert(!fixture.querySelector('[data-block-index]') && fixture.querySelector('.wide')
+    && fixture.firstElementChild.children.length === 2
+    && readVideoConfig(fixture.firstElementChild).captions.length === 0, 'Replacing a video retains variants and clears old configuration without duplicate rows');
+
+  fixture.innerHTML = '<p id="status"></p><div id="video-configurator" hidden></div><button id="select" disabled>Select</button>';
+  let videoSubscriber;
+  let videoInsertion;
+  let videoOptions;
+  const videoPanel = mountPanel({
+    root: fixture,
+    resolveSelection: (asset) => ({ href: videoHref, alt, isVideo: asset === videoAsset }),
+    actions: {
+      subscribeLiveDocument(callback) { videoSubscriber = callback; },
+      sendHTML(value, options) {
+        videoInsertion = value;
+        videoOptions = options;
+        return Promise.resolve({ ok: true });
+      },
+    },
+  });
+  videoSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
+  videoPanel.handleAssetSelection([videoAsset]);
+  assert(!fixture.querySelector('#video-configurator').hidden && !videoInsertion, 'Choosing a video reveals its configurator without inserting');
+  fixture.querySelector('[name="autoplay"]').checked = true;
+  fixture.querySelector('[name="muted"]').checked = true;
+  fixture.querySelector('[name="effect"]').value = 'slide';
+  fixture.querySelector('#video-configurator button').click();
+  fixture.querySelector('[name="src"]').value = viewerConfig.captions[0].src;
+  fixture.querySelector('[name="language"]').value = 'en';
+  fixture.querySelector('[name="label"]').value = 'English';
+  await videoPanel.handleSelection([videoAsset]);
+  const insertedVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
+    && readVideoConfig(insertedVideo).captions[0].language === 'en'
+    && insertedVideo.querySelector('a').href === videoHref, 'New video insertion saves /play and UI-configured JSON together');
+  videoSubscriber({ ...videoSnapshot, html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"') });
+  videoPanel.handleAssetSelection([]);
+  videoPanel.handleAssetSelection([videoAsset]);
+  assert(fixture.querySelector('[name="loop"]').checked
+    && fixture.querySelector('[name="src"]').value === viewerConfig.captions[0].src, 'Reselecting the existing asset restores its saved configuration');
+  fixture.querySelector('[name="loop"]').checked = false;
+  await videoPanel.handleSelection([videoAsset]);
+  assert(videoOptions.replace && videoOptions.expected.blockIndex === 0
+    && !readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).loop, 'Existing DM Video replacement is guarded and saves edited options');
+  videoInsertion = undefined;
+  videoSubscriber({ ...videoSnapshot, editable: false });
+  await videoPanel.handleSelection([videoAsset]);
+  assert(!videoInsertion && fixture.querySelector('[role="alert"]'), 'Read-only documents reject video insertion');
+  videoPanel.handleAssetSelection([documentedAsset]);
+  assert(fixture.querySelector('#video-configurator').hidden, 'Image selection hides the video configurator');
+  passed.push('Video URL resolution, configuration UI, captions, validation, new insertion, guarded reconfiguration and rendering');
+
   /* eslint-disable import/no-unresolved -- Exercise the same hosted modules as EW. */
   const [{ getSchema, aem2doc, doc2aem }, { DOMParser: ProseParser, Y }] = await Promise.all([
     import('https://da.live/deps/da-parser/dist/index.js'),
@@ -422,6 +573,13 @@ try {
   assert(readSmartCrops(storedCropLink.querySelector('.dm-image')).length === 3
     && !storedCropLink.querySelector('[data-edit-as]'), 'Link mode also preserves per-image metadata without forcing image semantics');
   cropLinkDoc.destroy();
+  const videoDoc = new Y.Doc();
+  aem2doc(`<body><main><div>${videoHtml}</div></main></body>`, videoDoc);
+  const storedVideo = new DOMParser().parseFromString(doc2aem(videoDoc), 'text/html').querySelector('.dm-video');
+  assert(storedVideo.querySelector('a').getAttribute('href') === videoHref
+    && readVideoConfig(storedVideo).captions[0].label === viewerConfig.captions[0].label
+    && readVideoConfig(storedVideo).transition === viewerConfig.transition, 'Video URL and viewer/caption JSON survive the official EW/DA serialization roundtrip');
+  videoDoc.destroy();
   passed.push('Official EW schema and DA serialization roundtrip (hosted dependencies)');
 
   const frame = document.createElement('iframe');
@@ -511,6 +669,7 @@ try {
   assert(props.selectionType === 'single' && props.hideRepositorySwitcher, 'Controlled single selection');
   assert(props.noWrap === true && props.rail === false, 'CA uses the non-dialog renderer instead of the SDK focus-containing dialog');
   assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('approved') && field.readOnly)), 'Approved-only filter enabled');
+  assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('video/*'))), 'Selector includes videos alongside images');
   const asset = {
     'repo:id': 'urn:aaid:aem:test',
     'repo:name': 'image.jpg',
@@ -590,6 +749,37 @@ try {
   assert(insertions.length === 3 && insertions[2].replace
     && insertions[2].html.includes('Smart Crops') && insertions[2].html.includes('smartcrop=Tall')
     && insertions[2].expected.html === snapshot.html, 'Full plugin and real SDK save selected rendition plus discovered metadata in one guarded replacement');
+  channel.port1.postMessage({
+    action: 'liveDocument',
+    editable: true,
+    selection: { blockIndex: 0 },
+    html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"'),
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  const approvedVideo = { ...asset, ...videoAsset, selectedMedia: [] };
+  props.handleAssetSelection([approvedVideo]);
+  assert(!childDoc.querySelector('#video-configurator').hidden
+    && childDoc.querySelector('[name="autoplay"]').checked, 'Full wrapper displays and restores video settings');
+  childDoc.querySelector('[name="loop"]').checked = false;
+  childDoc.querySelector('#select').click();
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const timer = setInterval(() => {
+      if (childDoc.querySelector('#status').textContent.startsWith('DM Video updated')) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() > deadline) {
+        clearInterval(timer);
+        reject(new Error(`Video plugin insertion failed: ${childDoc.querySelector('#status').textContent}`));
+      }
+    }, 20);
+  });
+  const savedVideo = new DOMParser().parseFromString(insertions[3].html, 'text/html').querySelector('.dm-video');
+  assert(
+    insertions.length === 4 && insertions[3].replace
+      && !readVideoConfig(savedVideo).loop && readVideoConfig(savedVideo).captions.length === 1,
+    'Full plugin and real EW SDK save the configured video URL and caption JSON together',
+  );
   channel.port1.close();
   editor.remove();
   frame.remove();

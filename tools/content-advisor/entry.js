@@ -1,7 +1,7 @@
 /* eslint-disable import/no-unresolved -- EW hosts these browser ES modules. */
 import mountPanel from './panel.js';
 import loadRepositoryConfig from './config.js';
-import { resolveImageSelection } from './selection.js';
+import { resolveAssetSelection } from './selection.js';
 
 async function loadSelector() {
   await new Promise((resolve, reject) => {
@@ -21,11 +21,9 @@ async function init() {
   const [
     { default: sdk },
     { buildAssetSelectorProps },
-    { createImagesOnlyFilterSchema },
   ] = await Promise.all([
     import('https://da.live/nx/utils/sdk.js'),
     import('https://da.live/nx2/utils/aem-assets/selector-props.js'),
-    import('https://da.live/nx2/utils/aem-assets/filter-schema.js'),
   ]);
   const { context, token, actions } = await sdk;
   if (!context?.org || !(context.site || context.repo) || !token) {
@@ -35,13 +33,25 @@ async function init() {
   const panel = mountPanel({
     actions,
     insertAsLink: config.insertAsLink,
-    resolveSelection: (asset) => resolveImageSelection(asset, config),
+    resolveSelection: (asset) => resolveAssetSelection(asset, config),
   });
   const selectors = await loadSelector();
   const props = buildAssetSelectorProps({
     imsToken: token,
     repoConfig: config,
-    filterSchema: createImagesOnlyFilterSchema(),
+    filterSchema: [{
+      header: 'File Type',
+      groupKey: 'FileTypeGroup',
+      fields: [{
+        element: 'checkbox',
+        name: 'type',
+        defaultValue: ['image/*', 'video/*'],
+        options: [
+          { label: 'Images', value: 'image/*' },
+          { label: 'Videos', value: 'video/*' },
+        ],
+      }],
+    }],
     handleSelection: panel.handleSelection,
   });
   await selectors.renderAssetSelector(document.querySelector('#selector'), {

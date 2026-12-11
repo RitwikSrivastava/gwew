@@ -2,11 +2,14 @@
 import {
   buildDeliveryUrl, buildDmUrl, getAssetAlt, getDmApprovalStatus,
 } from 'https://da.live/nx2/utils/aem-assets/urls.js';
+import { videoDeliveryUrl } from '../../scripts/video-config.js';
 
-export function resolveImageSelection(asset, config) {
+export function resolveAssetSelection(asset, config) {
   const mime = asset?.mimetype || asset?.['dc:format'];
-  if (typeof mime !== 'string' || !mime.toLowerCase().startsWith('image/')) {
-    throw new Error('Select an image asset with a valid MIME type.');
+  const isImage = typeof mime === 'string' && mime.toLowerCase().startsWith('image/');
+  const isVideo = typeof mime === 'string' && mime.toLowerCase().startsWith('video/');
+  if (!isImage && !isVideo) {
+    throw new Error('Select an image or video asset with a valid MIME type.');
   }
   if (config.tierType === 'author') {
     const { status, activationTarget } = getDmApprovalStatus(asset);
@@ -18,17 +21,25 @@ export function resolveImageSelection(asset, config) {
   const id = config.tierType === 'delivery'
     ? asset['repo:assetId'] || asset['repo:id'] : asset['repo:id'];
   if (typeof name !== 'string' || !name || typeof id !== 'string' || !id) {
-    throw new Error('Content Advisor did not return the image name and asset ID.');
+    throw new Error('Content Advisor did not return the asset name and asset ID.');
   }
   const normalized = {
-    ...asset, name, 'repo:name': name, 'repo:assetId': id,
+    ...asset, name, mimetype: mime.toLowerCase(), 'repo:name': name, 'repo:assetId': id,
   };
   const builder = config.tierType === 'delivery' ? buildDeliveryUrl : buildDmUrl;
+  const href = builder(normalized, config.assetOrigin, config.assetBasePath);
   return {
-    href: builder(normalized, config.assetOrigin, config.assetBasePath),
-    isImage: true,
+    href: isVideo ? videoDeliveryUrl(href).href : href,
+    isImage,
+    isVideo,
     alt: getAssetAlt(normalized),
   };
+}
+
+export function resolveImageSelection(asset, config) {
+  const result = resolveAssetSelection(asset, config);
+  if (!result.isImage) throw new Error('Select an image asset with a valid MIME type.');
+  return result;
 }
 
 function deliveryUrl(value) {

@@ -1,0 +1,22 @@
+.dm-video iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+}
+
+body.dm-video {
+  margin: 0;
+  background: #000;
+}
+
+.dm-video .dm-video-player {
+  width: 100%;
+  height: 100dvh;
+}
+
+.dm-video [role="alert"] {
+  padding: 16px;
+  color: #fff;
+  font: 16px/1.5 system-ui, sans-serif;
+}

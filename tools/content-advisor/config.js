@@ -11,10 +11,14 @@ function rows(config) {
 export default async function loadRepositoryConfig(context, daFetch) {
   const org = encodeURIComponent(context.org);
   const site = encodeURIComponent(context.site || context.repo);
-  const configs = await Promise.all([`${org}/`, `${org}/${site}/`].map(async (path) => {
+  const configs = await Promise.all([`${org}/`, `${org}/${site}/`].map(async (path, index) => {
     const response = await daFetch(`https://admin.da.live/config/${path}`);
     if (response.status === 404) return [];
-    if (!response.ok) throw new Error(`Could not read EW configuration (${response.status}).`);
+    // Site authors may read site settings without access to optional org defaults.
+    if (index === 0 && response.status === 403) return [];
+    if (!response.ok) {
+      throw new Error(`Could not read EW ${index === 0 ? 'organization' : 'site'} configuration (${response.status}).`);
+    }
     return rows(await response.json());
   }));
   const values = new Map(configs.flat().map(({ key, value }) => [key, value]));

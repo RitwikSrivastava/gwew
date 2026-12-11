@@ -14,6 +14,10 @@ without `https://`). For an author repository, set `aem.asset.dm.delivery` to
 `aem.assets.prod.origin` and `aem.assets.prod.basepath` overrides are respected.
 The plugin reads DA organization/site configuration using the EW SDK's
 authenticated `daFetch`; site values override organization values.
+Organization defaults are optional: an org-config 403 is skipped when using
+accessible site settings. Site-config 403s and authentication/service errors
+still stop startup. Put all required asset settings in the site configuration
+when organization defaults cannot be read.
 Put these key/value settings in the **data** sheet. Its position does not matter;
 the **library** sheet contains panel definitions, not asset settings.
 Legacy configurations without a data sheet use their first sheet.
@@ -56,7 +60,7 @@ The editor and panel can be used side by side without forcing focus into CA.
 The EW panel remains open after CA's Select/completion event so it can be reused.
 Use EW's panel controls to dismiss it; CA's completion callback does not close EW.
 
-Only confirmed single-image selections are accepted. Upload and drag/drop
+Confirmed single-image and single-video selections are accepted. Upload and drag/drop
 insertion are not enabled. Invalid/unsupported rendition payloads are rejected
 visibly rather than silently reverting to the original image. For author-tier
 assets, the wrapper checks EW's delivery-approval metadata; the delivery tier itself
@@ -117,6 +121,28 @@ and leaves ordinary descriptive CTA links alone. Cards skips its EDS image
 optimizer for DM URLs; ordinary images retain their existing optimization.
 DM Image adds its own responsive sources after normalization; those are marked
 so repeat normalization preserves them. Other blocks keep their existing behavior.
+
+### Configure a video viewer
+
+Choose a video to reveal the **Video viewer** configurator below the selector.
+Set playback, layout, control-bar transition, and captions/subtitles, then click
+the same **Select** button. Highlighting a video does not insert it.
+The controls live in this repository's EW wrapper, alongside Adobe's hosted CCA;
+they do not require changes to the hosted CCA extension.
+
+The wrapper saves a **DM Video** block with the asset's
+`https://delivery-p...-e....adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play`
+link and a **Viewer Config** row containing JSON text. A selected DM Video is
+updated with guarded replacement; otherwise a new block is sent to the cursor.
+Do not select a DM Image as a video destination. Both asset types require
+delivery approval on author-tier repositories.
+
+Reselect the same video while the cursor is in its DM Video block to restore
+and edit saved options. A different asset resets the controls to viewer defaults.
+Captions have an HTTPS WebVTT URL, label, language, kind, and optional default.
+Autoplay remains subject to browser policies. Overlays, chapters, arbitrary
+viewer parameters, custom delivery domains, and Scene7 videos are not included.
+See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.
 
 ## Local checks and limits
 

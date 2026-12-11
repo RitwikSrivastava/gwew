@@ -501,11 +501,16 @@ try {
 
     async init() {
       if (failedInit) throw new Error('Viewer initialization failed');
+      if (!this.options.params.controls) {
+        throw new TypeError("Cannot read properties of undefined (reading 'progressControl')");
+      }
       const video = document.createElement('video');
       video.className = 'video-js';
+      video.controls = this.options.params.controls;
       document.getElementById(this.options.containerId).append(video);
       if (pauseInit) await new Promise((resolve) => { finishInit = resolve; });
       return {
+        player: { controls(value) { video.controls = value; } },
         dispose() { video.remove(); disposedPlayers += 1; },
       };
     }
@@ -524,7 +529,7 @@ try {
   try {
     const firstVideoBlock = fixture.firstElementChild;
     const secondVideoBlock = new DOMParser().parseFromString(videoBlockHtml(videoHref, alt, {
-      ...viewerConfig, styles: { '--dm-accent-color': '#00ff00' },
+      ...viewerConfig, controls: true, styles: { '--dm-accent-color': '#00ff00' },
     }), 'text/html').body.firstElementChild;
     fixture.append(secondVideoBlock);
     await Promise.all([decorateVideo(firstVideoBlock), decorateVideo(secondVideoBlock)]);
@@ -540,10 +545,16 @@ try {
       && embeds[0].params.sources.DASH === viewerParams.sources.DASH
       && embeds[0].params.posterimage === viewerParams.posterimage
       && embeds[0].params.captions[0].language === 'en'
-      && embeds[0].params.muted && !embeds[0].params.controls
+      && embeds[0].params.muted && embeds[0].params.controls
       && containers[0].getAttribute('aria-label') === alt
       && JSON.parse(containers[0].dataset.viewerConfig).muted
       && !fixture.textContent.includes('Viewer Config'), 'One shared delivery loader receives media URLs derived from /play and options from saved JSON');
+    assert(
+      !containers[0].querySelector('video').controls
+      && containers[1].querySelector('video').controls
+      && !JSON.parse(containers[0].dataset.viewerConfig).controls,
+      'Controls initialize before the hosted viewer accesses them, then the saved visibility applies independently to each player',
+    );
     assert(
       containers[0].querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#ff6600'
       && containers[1].querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#00ff00'
@@ -563,7 +574,7 @@ try {
     fixture.append(detachedVideo);
     await detachedVideo.querySelector('.dm-video-player').ready;
     assert(
-      detachedVideo.querySelector('video')
+      detachedVideo.querySelector('video') && !detachedVideo.querySelector('video').controls
       && detachedVideo.querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#ff6600',
       'Mounting an EW-decorated replacement initializes the viewer with its saved configuration',
     );

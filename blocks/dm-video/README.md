@@ -67,6 +67,9 @@ The block uses the viewer's direct embed API, not an iframe. It loads
 container inside the block. The loader is shared by videos on the same delivery
 host. Players initialize when attached to the document, including blocks decorated
 off-DOM by EW Layout before replacement. Removing a block disposes its initialized player.
+The hosted viewer currently fails during initialization with `controls: false`.
+The block initializes controls first, then applies the saved disabled state through
+the initialized player's `controls(false)` API. The saved JSON is unchanged.
 
 The `/play` asset path supplies `/manifest.mpd`, `/manifest.m3u8`, and
 `/as/thumbnail.jpeg?preferwebp=true`. The saved JSON supplies viewer parameters.

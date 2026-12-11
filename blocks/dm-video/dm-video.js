@@ -54,12 +54,16 @@ export default async function decorate(block) {
     try {
       const Viewer = await loadViewer(url);
       if (!container.isConnected) return;
-      const viewer = new Viewer({ containerId: container.id, params });
+      // The hosted viewer accesses control-bar components during init even with controls off.
+      const viewer = new Viewer({
+        containerId: container.id, params: { ...params, controls: true },
+      });
       const player = await viewer.init();
       if (!container.isConnected) {
         player?.dispose?.();
         return;
       }
+      if (!config.controls) player.player.controls(false);
       container.querySelectorAll('.video-js').forEach((element) => {
         Object.entries(config.styles).forEach(([name, value]) => {
           element.style.setProperty(name, value);

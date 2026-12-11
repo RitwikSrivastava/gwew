@@ -72,7 +72,7 @@ from `assetMetadata`, and converts the named `repositoryMetadata.smartcrops`
 rectangles from normalized coordinates to original-image pixels.
 
 Choose **Smart Crop** and move its rectangle by dragging it, or resize using
-its bottom-right corner. Alternatively edit **Left (px)**, **Top (px)**,
+its bottom-right corner. Open **Exact crop coordinates** to edit **Left (px)**, **Top (px)**,
 **Crop width (px)**, and **Crop height (px)** with the Spectrum controls.
 Click **Save image settings** to update that block's **Smart Crops** JSON with
 EW's guarded replacement, then wait for autosave. Saving refreshes the live
@@ -111,7 +111,7 @@ and adds an optional rectangle:
 }
 ```
 
-Editing is freeform, without an aspect-ratio lock. Responsive crop selection
+Editing is freeform unless aspect-ratio locking is enabled. Responsive crop selection
 still uses each entry's target aspect ratio, not the edited rectangle's ratio.
 Coordinates must be finite integers. Rectangles must have positive dimensions
 and remain within the original image bounds. The saved source dimensions allow
@@ -122,7 +122,8 @@ For an edited entry, OpenAPI delivery uses `crop=x,y,width,height` instead of
 Smart Crop delivery. Other entries and unrelated URL modifiers are preserved.
 Overrides belong only to this block; the asset's delivered Smart Crops are not
 modified. Existing entries without `crop` retain their previous behavior.
-**Revert to delivered crop** removes the override when saved.
+**Restore original Smart Crop** removes the override and restores the delivered
+target dimensions, proportions and unlocked state when saved.
 Metadata failures are shown explicitly and do not erase saved overrides.
 If the preview cannot load but metadata succeeds, coordinate editing remains
 available. Existing rectangles whose source dimensions no longer match the
@@ -135,6 +136,13 @@ metadata; Scene7 delivery remains supported but has no metadata crop editor.
 The image editor has **Transform** and **Adjust** tabs. Switching tabs retains
 both drafts, and **Save image settings** saves them together with the same guarded
 replacement used for crops.
+
+The named **Smart Crop** selector stays above a single image area. **Edit crop**
+shows the original image with its editable rectangle; **Preview result** replaces
+it with the delivered image. Preview screen sizes only simulate responsive
+selection and identify which crop is displayed; they never change the crop being
+edited. Crop shape controls affect only the selected entry. The separate
+**Display settings - all crops** group affects every responsive rendition.
 
 **Transform** includes natural proportions, fill-frame and show-entire-image fit
 modes, clockwise rotation in 90-degree steps, and horizontal/vertical flipping.

@@ -26,7 +26,7 @@ export default function mountImageCropEditor(root, options = {}) {
   const section = element('section', '', { class: 'image-crop-editor', 'aria-label': 'Image settings' });
   section.hidden = true;
   const heading = element('h2', 'Image settings');
-  const help = element('p', 'Drag to move or resize the crop. Click the original image to center the crop on a subject. Coordinate fields use whole original-image pixels.');
+  const help = element('p', 'Drag the rectangle or its corner to adjust this crop. Click outside it to center on a subject.');
   const status = element('p', '', { role: 'status' });
   const pickerLabel = element('sp-field-label', 'Smart Crop', { for: 'image-crop-name' });
   const picker = element('sp-picker', '', { id: 'image-crop-name', label: 'Smart Crop' });
@@ -96,8 +96,8 @@ export default function mountImageCropEditor(root, options = {}) {
     wrapper.append(element('sp-field-label', label, { for: id }), controls[key]);
     fields.append(wrapper);
   });
-  const revert = element('sp-button', 'Revert to delivered crop', {
-    variant: 'secondary', 'data-action': 'revert-crop',
+  const revert = element('sp-button', 'Restore original Smart Crop', {
+    variant: 'secondary', size: 's', 'data-action': 'revert-crop',
   });
   let ready = false;
   let crops = [];
@@ -108,10 +108,12 @@ export default function mountImageCropEditor(root, options = {}) {
     onChange();
     if (ready) settings.preview(sourceHref, crops, active);
   });
+  section.querySelector('.image-settings-preview').before(pickerLabel, pickerRow, newCrop);
+  settings.cropView.append(stage, help);
   const ratioPicker = element('sp-picker', '', {
     label: 'Crop aspect ratio', name: 'cropRatio', id: 'image-crop-ratio',
   });
-  [['target', 'Selected crop target'], ['original', 'Original image'], ['1:1', 'Square (1:1)'],
+  [['target', 'Current proportions'], ['original', 'Match original proportions'], ['1:1', 'Square (1:1)'],
     ['4:3', 'Landscape (4:3)'], ['16:9', 'Wide (16:9)'], ['3:4', 'Portrait (3:4)'], ['9:16', 'Tall (9:16)']]
     .forEach(([value, label]) => ratioPicker.append(element('sp-menu-item', label, { value })));
   const lockRatio = element('sp-switch', 'Lock aspect ratio', { name: 'lockAspectRatio' });
@@ -121,9 +123,19 @@ export default function mountImageCropEditor(root, options = {}) {
   zoom.max = 4;
   zoom.step = 0.05;
   zoom.value = 1;
-  settings.transform.append(help, pickerLabel, pickerRow, newCrop);
-  settings.transform.append(element('sp-field-label', 'Crop aspect ratio', { for: ratioPicker.id }), ratioPicker, lockRatio);
-  settings.transform.append(dimensions, stage, fields, zoom, revert);
+  const cropControls = element('fieldset', '', { class: 'image-settings-crop-controls' });
+  const exact = element('details', '', { class: 'image-crop-exact' });
+  exact.append(element('summary', 'Exact crop coordinates'), dimensions, fields);
+  cropControls.append(
+    element('legend', 'Crop shape - selected crop only'),
+    element('sp-field-label', 'Shape when locked', { for: ratioPicker.id }),
+    ratioPicker,
+    lockRatio,
+    zoom,
+    exact,
+    revert,
+  );
+  settings.transform.prepend(cropControls);
   const footer = root.querySelector('footer');
   if (footer) footer.before(section);
   else (root.body || root).append(section);
@@ -138,6 +150,7 @@ export default function mountImageCropEditor(root, options = {}) {
   let zoomBase;
   let zoomName;
   const notifyChange = () => {
+    settings.editCrop();
     if (ready) settings.preview(sourceHref, crops, active);
     onChange();
   };
@@ -173,7 +186,14 @@ export default function mountImageCropEditor(root, options = {}) {
     picker.disabled = disabled || !crops.length;
     addCrop.disabled = disabled;
     picker.value = active;
-    revert.disabled = disabled || !current()?.crop || !delivered.has(active);
+    const original = delivered.get(active);
+    const selected = current();
+    const changedTarget = original && selected && (selected.width !== original.width
+      || selected.height !== original.height
+      || selected.aspectRatio.width / selected.aspectRatio.height
+        !== original.aspectRatio.width / original.aspectRatio.height);
+    revert.disabled = disabled || !original
+      || !(selected?.crop || selected?.lockAspectRatio || changedTarget);
     ratioPicker.disabled = disabled || !crop;
     lockRatio.disabled = disabled || !crop;
     zoom.disabled = disabled || !crop;
@@ -185,7 +205,7 @@ export default function mountImageCropEditor(root, options = {}) {
     });
     ratioPicker.value = knownRatio || 'target';
     if (crop) {
-      ratioPicker.querySelector('[value="target"]').textContent = `Target (${Number(ratio.toFixed(2))}:1)`;
+      ratioPicker.querySelector('[value="target"]').textContent = `Current proportions (${Number(ratio.toFixed(2))}:1)`;
     }
     settings.setDisabled(disabled);
     if (zoomName !== active) resetZoom();
@@ -305,6 +325,7 @@ export default function mountImageCropEditor(root, options = {}) {
       commit();
       if (!crops.some((crop) => crop.name === picker.value)) return;
       active = picker.value;
+      settings.editCrop();
       resetZoom();
       message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
       render();
@@ -315,7 +336,11 @@ export default function mountImageCropEditor(root, options = {}) {
   });
   revert.addEventListener('click', () => {
     if (!ready || !delivered.has(active)) return;
-    delete current().crop;
+    const { crop, ...original } = delivered.get(active);
+    crops[crops.findIndex((entry) => entry.name === active)] = {
+      ...original, aspectRatio: { ...original.aspectRatio },
+    };
+    dimensionChanged = undefined;
     resetZoom();
     message('Delivered Smart Crop restored. Save to update this block.');
     render();
@@ -495,6 +520,7 @@ export default function mountImageCropEditor(root, options = {}) {
         preview.search = '';
         image.width = sourceWidth;
         image.height = sourceHeight;
+        stage.style.maxWidth = `${Math.min(640, (280 * sourceWidth) / sourceHeight)}px`;
         image.src = preview.href;
         dimensions.textContent = `Original image: ${sourceWidth} × ${sourceHeight} pixels.`;
         ready = true;

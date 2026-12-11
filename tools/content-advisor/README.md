@@ -124,7 +124,7 @@ With CCA open, click a DM Image in Layout to select the block and open its edito
 The Layout crop editor reads the asset's public OpenAPI `/metadata` endpoint.
 It combines the original image dimensions with the named crops' normalized
 positions and sizes. Choose **Smart Crop** and drag/resize its preview rectangle
-or enter original-image pixel coordinates using Spectrum fields. Editing is
+or open **Exact crop coordinates** to enter original-image pixels. Editing is
 freeform; the saved target aspect ratio still drives responsive selection.
 
 Click **+** at the far right of the crop selector to add a custom crop. Provide
@@ -136,8 +136,9 @@ New crops are stored only in this block's JSON, not in asset metadata.
 
 Saving adds a validated `crop` rectangle to the corresponding **Smart Crops**
 entry, including `x`, `y`, `width`, `height`, `sourceWidth`, and `sourceHeight`.
-Use **Save image settings**, then wait for autosave. **Revert to delivered crop**
-removes the selected override when saved.
+Use **Save image settings**, then wait for autosave. **Restore original Smart Crop**
+removes the selected override and restores its delivered target dimensions,
+proportions and unlocked state when saved.
 The image URL and other crop entries remain associated with the same block.
 Reverting an edited crop restores its delivered named Smart Crop.
 These are block-local overrides, not writes to asset metadata.
@@ -167,8 +168,12 @@ Selecting DM Image opens **Transform** and **Adjust** tabs. Transform retains th
 crop editor and adds aspect-ratio locking, crop-based zoom, click-to-center
 framing, frame fit and flip/rotation controls. Adjust provides brightness,
 contrast, saturation, black-and-white, blur, opacity and optional tint.
-Changes remain drafts across tabs. The delivery preview uses real OpenAPI image
-requests and offers selected-crop and mobile/tablet/desktop views.
+Changes remain drafts across tabs. One image area switches between **Edit crop**
+and **Preview result**, never showing both images together. The named crop selector
+stays above it. Preview screen sizes only simulate responsive selection; they
+identify the displayed crop without changing which crop is being edited.
+**Crop shape - selected crop only** and **Display settings - all crops** separate
+per-crop edits from global fit/orientation controls.
 
 **Save image settings** atomically saves Smart Crops and an allowlisted
 **Image Config** JSON row. Configuration applies to all responsive sources.

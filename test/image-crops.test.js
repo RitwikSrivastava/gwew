@@ -287,6 +287,23 @@ try {
   const settingsEditor = mountImageCropEditor(settingsRoot, { fetchMetadata });
   settingsEditor.show(true);
   await settingsEditor.load(base, []);
+  const cropView = settingsRoot.querySelector('.image-settings-crop-view');
+  const resultView = settingsRoot.querySelector('.image-settings-result');
+  assert(!cropView.hidden && resultView.hidden, 'Only the crop editor image is shown initially');
+  settingsRoot.querySelector('[data-image-view="result"]').click();
+  assert(cropView.hidden && !resultView.hidden, 'Result preview replaces rather than duplicates the crop image');
+  const originalCrops = JSON.stringify(settingsEditor.read());
+  const screen = settingsRoot.querySelector('#image-preview-screen');
+  screen.value = 'desktop';
+  screen.dispatchEvent(new Event('change'));
+  assert(
+    JSON.stringify(settingsEditor.read()) === originalCrops
+    && settingsRoot.querySelector('.image-settings-preview-context').textContent.includes('"Large"')
+    && settingsRoot.querySelector('.image-settings-preview-context').textContent.includes('"Small"'),
+    'Screen preview identifies the rendered and edited crops without modifying either',
+  );
+  settingsRoot.querySelector('[data-image-view="crop"]').click();
+  assert(!cropView.hidden && resultView.hidden, 'Edit crop restores the single original-image surface');
   const ratio = settingsRoot.querySelector('[name="cropRatio"]');
   await ratio.updateComplete;
   ratio.value = '16:9';
@@ -337,6 +354,27 @@ try {
   assert(
     !Object.keys(settingsEditor.readConfig()).length && settingsEditor.read()[0].crop.width === 80,
     'Resetting global image settings omits neutral commands without discarding crop edits',
+  );
+  ratio.value = '3:4';
+  ratio.dispatchEvent(new Event('change'));
+  settingsRoot.querySelector('[data-action="revert-crop"]').click();
+  const [restored] = settingsEditor.read();
+  assert(
+    !restored.crop && !restored.lockAspectRatio && restored.width === 400
+    && restored.height === 400 && restored.aspectRatio.width / restored.aspectRatio.height === 1
+    && ratio.value === '1:1' && settingsRoot.querySelector('[name="width"]').value === 414
+    && settingsRoot.querySelector('[name="height"]').value === 414,
+    'Restoring a Smart Crop restores target dimensions, ratio, unlocked state and delivered rectangle together',
+  );
+  await settingsEditor.load(base, [{
+    ...restored, height: 533, aspectRatio: { width: 3, height: 4 }, lockAspectRatio: true,
+  }]);
+  const restore = settingsRoot.querySelector('[data-action="revert-crop"]');
+  assert(!restore.disabled, 'Previously saved ratio-only overrides can still be restored without a custom rectangle');
+  restore.click();
+  assert(
+    settingsEditor.read()[0].height === 400 && !settingsEditor.read()[0].lockAspectRatio,
+    'Restoring also repairs ratio-only state left by earlier crop resets',
   );
   await settingsEditor.load(`${base}?preset=Hero`, []);
   assert(

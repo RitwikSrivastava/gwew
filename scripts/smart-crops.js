@@ -23,15 +23,30 @@ export function validateSmartCrops(items) {
       || !Number.isFinite(aspectRatio?.height) || aspectRatio.height <= 0) {
       throw new Error('Each Smart Crop needs a unique name and positive dimensions and aspect ratio.');
     }
+    if (item.lockAspectRatio !== undefined && typeof item.lockAspectRatio !== 'boolean') {
+      throw new Error('Crop aspect-ratio lock must be true or false.');
+    }
     names.add(name);
     return {
       name,
       width,
       height,
       aspectRatio: { width: aspectRatio.width, height: aspectRatio.height },
+      ...(item.lockAspectRatio ? { lockAspectRatio: true } : {}),
       ...(item.crop === undefined ? {} : { crop: validateCropRectangle(item.crop) }),
     };
   });
+}
+
+export function closestSmartCrop(crops, ratio) {
+  return crops.reduce((best, crop) => {
+    const distance = (item) => Math.abs(Math.log(
+      (item.aspectRatio.width / item.aspectRatio.height) / ratio,
+    ));
+    if (!best || distance(crop) < distance(best)
+      || (distance(crop) === distance(best) && crop.width > best.width)) return crop;
+    return best;
+  }, null);
 }
 
 export function readSmartCrops(block) {

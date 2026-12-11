@@ -3,7 +3,7 @@
 This EW library plugin wraps Adobe's hosted Content Advisor / Asset Selector.
 Unlike EW's current asset insertion resolver, it consumes the confirmed
 `selectedMedia` rendition instead of discarding it when constructing the URL.
-It replaces the earlier Image crops prototype; it does not create new crops,
+It replaces the earlier Image crops prototype; it does not create asset-level crops,
 register presets, or write to AEM Author.
 
 ## Configure
@@ -136,7 +136,7 @@ New crops are stored only in this block's JSON, not in asset metadata.
 
 Saving adds a validated `crop` rectangle to the corresponding **Smart Crops**
 entry, including `x`, `y`, `width`, `height`, `sourceWidth`, and `sourceHeight`.
-Use **Save image crops**, then wait for autosave. **Revert to delivered crop**
+Use **Save image settings**, then wait for autosave. **Revert to delivered crop**
 removes the selected override when saved.
 The image URL and other crop entries remain associated with the same block.
 Reverting an edited crop restores its delivered named Smart Crop.
@@ -160,6 +160,29 @@ and leaves ordinary descriptive CTA links alone. Cards skips its EDS image
 optimizer for DM URLs; ordinary images retain their existing optimization.
 DM Image adds its own responsive sources after normalization; those are marked
 so repeat normalization preserves them. Other blocks keep their existing behavior.
+
+### Transform and adjust an image
+
+Selecting DM Image opens **Transform** and **Adjust** tabs. Transform retains the
+crop editor and adds aspect-ratio locking, crop-based zoom, click-to-center
+framing, frame fit and flip/rotation controls. Adjust provides brightness,
+contrast, saturation, black-and-white, blur, opacity and optional tint.
+Changes remain drafts across tabs. The delivery preview uses real OpenAPI image
+requests and offers selected-crop and mobile/tablet/desktop views.
+
+**Save image settings** atomically saves Smart Crops and an allowlisted
+**Image Config** JSON row. Configuration applies to all responsive sources.
+Neutral modifiers are omitted. Resetting image settings retains crop rectangles;
+individual adjustment resets are also available. Preset-driven images disable
+manual controls to avoid conflicting transformations. Different assets and preset
+renditions do not inherit old Image Config. Existing unconfigured images retain
+their original delivery behavior.
+
+The coordinate stage remains untransformed and uses original-image pixels.
+Crop aspect locks are saved per crop; pixel rounding may differ by one pixel.
+DM background color, brand preset discovery and component text overlays are not
+part of this editor. See the [DM Image guide](../../blocks/dm-image/README.md#transform-and-adjust-in-cca)
+for configuration and delivery details.
 
 ### Configure a video viewer
 

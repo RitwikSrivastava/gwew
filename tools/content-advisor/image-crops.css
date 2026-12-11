@@ -98,3 +98,73 @@
   gap: 12px;
   margin-bottom: 16px;
 }
+
+.image-crop-editor sp-tabs {
+  display: block;
+  min-width: 0;
+}
+
+.image-crop-editor sp-tabs::part(tablist) {
+  position: sticky;
+  z-index: 1;
+  top: -16px;
+  background: var(--spectrum-gray-100, #fff);
+}
+
+.image-crop-editor sp-tab-panel {
+  box-sizing: border-box;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.image-crop-editor sp-switch,
+.image-crop-editor sp-slider {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 12px 0;
+}
+
+.image-crop-editor .image-settings-field {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+}
+
+.image-crop-editor .image-settings-field > sp-button {
+  justify-self: end;
+}
+
+.image-crop-editor .image-settings-tint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.image-crop-editor .image-settings-tint sp-switch {
+  flex: 1;
+}
+
+.image-crop-editor .image-settings-preview {
+  margin: 12px 0;
+}
+
+.image-crop-editor .image-settings-preview img {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  margin-top: 8px;
+  object-fit: contain;
+  background: #e6e6e6;
+}
+
+.image-crop-editor .image-settings-preview img:not([src]) {
+  display: none;
+}
+
+.image-crop-editor .image-settings-preview figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+}

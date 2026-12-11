@@ -1,5 +1,6 @@
 import { decorateDmImages, pictureFromLink } from '../../scripts/dm-images.js';
-import { readSmartCrops } from '../../scripts/smart-crops.js';
+import { closestSmartCrop, readSmartCrops } from '../../scripts/smart-crops.js';
+import { imageHasPreset, imageRenditionUrl, readImageConfig } from '../../scripts/image-config.js';
 
 const cropBreakpoints = [
   { media: '(min-width: 900px)', width: 2000, ratio: 16 / 9 },
@@ -8,57 +9,24 @@ const cropBreakpoints = [
 ];
 const widthBreakpoints = [{ media: '(min-width: 600px)', width: 2000 }, { width: 750 }];
 
-function closestCrop(crops, ratio) {
-  return crops.reduce((best, crop) => {
-    // Relative ratio distance treats portrait and landscape deviations symmetrically.
-    const distance = (item) => Math.abs(Math.log(
-      (item.aspectRatio.width / item.aspectRatio.height) / ratio,
-    ));
-    if (!best || distance(crop) < distance(best)
-      || (distance(crop) === distance(best) && crop.width > best.width)) return crop;
-    return best;
-  }, null);
-}
-
-function renditionUrl(href, width, scene7, crop) {
-  const url = new URL(href);
-  const widthKey = scene7 ? 'wid' : 'width';
-  // Change only rendition/width commands; preserve other raw modifiers and presets.
-  const params = (url.search ? url.search.slice(1).split('&') : []).filter((part) => {
-    const key = new URLSearchParams(part).keys().next().value;
-    return key !== widthKey && (!crop || scene7 || (key !== 'smartcrop'
-      && (!crop.crop || key !== 'crop')));
-  });
-  if (crop) {
-    if (scene7) url.pathname = `${url.pathname.replace(/:[^/]*$/, '')}:${encodeURIComponent(crop.name)}`;
-    else if (crop.crop) {
-      const {
-        x, y, width: cropWidth, height,
-      } = crop.crop;
-      params.push(`crop=${x},${y},${cropWidth},${height}`);
-    } else params.push(`smartcrop=${encodeURIComponent(crop.name)}`);
-  }
-  const cropWidth = !scene7 && crop?.crop ? Math.min(crop.width, crop.crop.width) : crop?.width;
-  params.push(`${widthKey}=${crop ? Math.max(1, Math.floor(Math.min(width, cropWidth))) : width}`);
-  url.search = params.join('&');
-  return url.href;
-}
-
-function responsivePicture(picture, img, crops) {
+function responsivePicture(picture, img, crops, config) {
   const href = img.src;
   const url = new URL(href);
   const scene7 = /^\/is\/image\/.+/.test(url.pathname);
   const openapi = /^\/.+\/as\/[^/]+$/.test(url.pathname);
-  if (!scene7 && !openapi) return;
-  const hasPreset = url.searchParams.has('preset')
-    || [...url.searchParams.keys()].some((key) => /^\$.+\$$/.test(key));
-  const breakpoints = crops.length && !hasPreset ? cropBreakpoints : widthBreakpoints;
+  if (!scene7 && !openapi) {
+    if (config) throw new Error('Image configuration requires OpenAPI image delivery.');
+    return;
+  }
+  const hasPreset = imageHasPreset(href);
+  const breakpoints = (crops.length || config?.fit) && !hasPreset
+    ? cropBreakpoints : widthBreakpoints;
   picture.querySelectorAll('source').forEach((source) => source.remove());
   img.removeAttribute('srcset');
   img.removeAttribute('sizes');
   breakpoints.forEach(({ media, width, ratio }) => {
-    const crop = ratio ? closestCrop(crops, ratio) : null;
-    const src = renditionUrl(href, width, scene7, crop);
+    const crop = ratio ? closestSmartCrop(crops, ratio) : null;
+    const src = imageRenditionUrl(href, width, crop, config, ratio);
     if (media) {
       const source = document.createElement('source');
       source.media = media;
@@ -72,6 +40,7 @@ function responsivePicture(picture, img, crops) {
 }
 
 export default function decorate(block) {
+  const config = readImageConfig(block);
   const crops = readSmartCrops(block);
   decorateDmImages(block);
   let picture = block.querySelector('picture');
@@ -89,9 +58,10 @@ export default function decorate(block) {
   }
   block.replaceChildren(picture);
   img.dataset.smartCrops = JSON.stringify(crops);
+  if (config) img.dataset.imageConfig = JSON.stringify(config);
   img.loading = 'lazy';
   img.decoding = 'async';
-  responsivePicture(picture, img, crops);
+  responsivePicture(picture, img, crops, config);
   const showError = () => {
     // eslint-disable-next-line no-console
     console.error('DM Image failed to load the authored delivery URL.');

@@ -3,6 +3,9 @@ import { discoverCropRectangles, withCropMetadata } from '../tools/content-advis
 import mountImageCropEditor from '../tools/content-advisor/image-crops.js';
 import decorateImage from '../blocks/dm-image/dm-image.js';
 import mountPanel from '../tools/content-advisor/panel.js';
+import {
+  imageConfigFromUrl, imageRenditionUrl, readImageConfig, validateImageConfig,
+} from '../scripts/image-config.js';
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const rejects = async (run, message) => {
@@ -121,6 +124,57 @@ try {
     && !new URL(preset.querySelector('img').src).searchParams.has('crop'), 'Preset selection remains unchanged');
   passed.push('Rectangle bounds, JSON roundtrip, responsive overrides, modifiers, instrumentation, Scene7, presets');
 
+  await Promise.all([
+    [], null, { brightness: 101 }, { brightness: '20' }, { rotate: 45 },
+    { flip: 'lr' }, { fit: 'stretch' }, { opacity: -1 }, { blur: 1.5 },
+    { tint: 'red&src=other' }, { layers: 'other' },
+  ].map((value) => rejects(() => validateImageConfig(value), 'Reject unsafe image configuration')));
+  const config = {
+    brightness: 25, contrast: -10, saturation: -100, rotate: 90, fit: 'contain', opacity: 60,
+  };
+  const configBlock = new DOMParser().parseFromString(
+    withCropMetadata(block(`${base}?brightness=5&foo=a%2Bb&foo=c`, saved), null, saved, config),
+    'text/html',
+  ).body.firstElementChild;
+  assert(readImageConfig(configBlock.cloneNode(true)).brightness === 25, 'Image settings roundtrip independently of crop metadata');
+  decorateImage(configBlock);
+  const configuredMobile = new URL(configBlock.querySelector('img').src);
+  assert(
+    configuredMobile.searchParams.get('brightness') === '25'
+    && configuredMobile.searchParams.getAll('brightness').length === 1
+    && configuredMobile.searchParams.get('saturation') === '-100'
+    && configuredMobile.searchParams.get('transparency') === '40'
+    && configuredMobile.searchParams.get('width') === '300'
+    && configuredMobile.searchParams.get('height') === '300'
+    && configBlock.querySelector('img').src.includes('foo=a%2Bb&foo=c')
+    && !configBlock.textContent.includes('Image Config'),
+    'Responsive delivery applies settings, rotated crop width caps, frame dimensions and raw modifiers without visible JSON',
+  );
+  const defaultsUrl = imageRenditionUrl(`${base}?brightness=15&contrast=2&colorize=ff0000,autobrightness,50&quality=85`, 320, null, {});
+  assert(
+    !new URL(defaultsUrl).searchParams.has('brightness')
+    && !new URL(defaultsUrl).searchParams.has('colorize')
+    && new URL(defaultsUrl).searchParams.get('quality') === '85',
+    'Explicit reset removes managed commands instead of sending neutral transforms or deleting delivery settings',
+  );
+  assert(
+    imageConfigFromUrl(`${base}?brightness=35&transparency=25&flip=h`).opacity === 75,
+    'Existing supported URL settings initialize the configurator without changing semantics',
+  );
+  await rejects(
+    () => imageRenditionUrl(`${base}?preset=Hero`, 320, null, { brightness: 25 }),
+    'Custom settings cannot silently compete with an image preset',
+  );
+  const unsupportedConfig = new DOMParser().parseFromString(
+    withCropMetadata(block('https://example.com/image.jpg', []), null, [], config),
+    'text/html',
+  ).body.firstElementChild;
+  await rejects(
+    () => decorateImage(unsupportedConfig),
+    'Image configuration on an unknown delivery API fails rather than silently ignoring settings',
+  );
+  passed.push('Image configuration validation, JSON persistence, responsive transforms, resets, raw modifier preservation and preset precedence');
+
   const root = document.createElement('div');
   fixture.append(root);
   const editor = mountImageCropEditor(root, { fetchMetadata });
@@ -228,6 +282,76 @@ try {
   );
   passed.push('Adding custom crops, name/dimension validation, cancellation, draft safety, JSON persistence, responsive delivery, empty metadata');
 
+  const settingsRoot = document.createElement('div');
+  fixture.append(settingsRoot);
+  const settingsEditor = mountImageCropEditor(settingsRoot, { fetchMetadata });
+  settingsEditor.show(true);
+  await settingsEditor.load(base, []);
+  const ratio = settingsRoot.querySelector('[name="cropRatio"]');
+  await ratio.updateComplete;
+  ratio.value = '16:9';
+  ratio.dispatchEvent(new Event('change'));
+  let locked = settingsEditor.read()[0];
+  assert(
+    locked.lockAspectRatio && locked.aspectRatio.width === 16
+    && Math.abs(locked.crop.height - (locked.crop.width * 9) / 16) <= 1,
+    'Choosing a ratio locks and fits a bounded rectangle and updates its responsive target',
+  );
+  const setCoordinate = (name, value) => {
+    const control = settingsRoot.querySelector(`[name="${name}"]`);
+    control.value = value;
+    control.dispatchEvent(new Event('input'));
+    control.dispatchEvent(new Event('change'));
+  };
+  setCoordinate('width', 160);
+  assert(settingsEditor.read()[0].crop.height === 90, 'Locked width editing adjusts height');
+  setCoordinate('height', 45);
+  assert(settingsEditor.read()[0].crop.width === 80, 'Locked height editing adjusts width');
+  const zoom = settingsRoot.querySelector('[name="cropZoom"]');
+  zoom.value = 2;
+  zoom.dispatchEvent(new Event('input'));
+  [locked] = settingsEditor.read();
+  assert(locked.crop.width === 40 && locked.crop.height === 23, 'Zoom changes the crop instead of using an ignored server scale command');
+  zoom.value = 1;
+  zoom.dispatchEvent(new Event('input'));
+  assert(settingsEditor.read()[0].crop.width === 80, 'Zoom can return to its initial crop without cumulative shrinking');
+  const brightness = settingsRoot.querySelector('[data-image-setting="brightness"]');
+  brightness.value = 35;
+  brightness.dispatchEvent(new Event('input'));
+  settingsRoot.querySelector('[data-action="monochrome"]').click();
+  const imageTabs = settingsRoot.querySelector('sp-tabs');
+  imageTabs.selected = 'adjust';
+  await imageTabs.updateComplete;
+  assert(
+    settingsRoot.querySelector('sp-tab[value="adjust"]').label === 'Adjust'
+    && getComputedStyle(settingsRoot.querySelector('sp-tab-panel[value="transform"]')).display === 'none'
+    && getComputedStyle(settingsRoot.querySelector('sp-tab-panel[value="adjust"]')).display !== 'none',
+    'Image tabs have accessible labels and show only the selected panel',
+  );
+  assert(
+    settingsEditor.readConfig().brightness === 35 && settingsEditor.readConfig().saturation === -100
+    && settingsEditor.read()[0].lockAspectRatio,
+    'Switching tabs preserves both crop and adjustment drafts',
+  );
+  settingsRoot.querySelector('[data-action="reset-image-settings"]').click();
+  assert(
+    !Object.keys(settingsEditor.readConfig()).length && settingsEditor.read()[0].crop.width === 80,
+    'Resetting global image settings omits neutral commands without discarding crop edits',
+  );
+  await settingsEditor.load(`${base}?preset=Hero`, []);
+  assert(
+    !settingsEditor.ready && brightness.disabled && settingsRoot.querySelector('[name="x"]').disabled,
+    'Preset-driven images clearly disable conflicting manual controls',
+  );
+  await rejects(() => settingsEditor.readConfig(), 'Preset precedence cannot be bypassed through save');
+  await settingsEditor.load(base.replace('aem:test', 'aem:next'), [], { blur: 4 });
+  assert(
+    settingsEditor.readConfig().blur === 4 && !settingsEditor.readConfig().brightness
+    && !settingsEditor.read()[0].lockAspectRatio,
+    'Changing sources clears prior settings and lock state',
+  );
+  passed.push('Transform/Adjust tabs, locked ratio geometry, coordinate resizing, reversible crop zoom, draft retention, resets and preset safety');
+
   let release;
   let call = 0;
   const raceRoot = document.createElement('div');
@@ -311,7 +435,7 @@ try {
   const snapshot = snapshotFor(base, saved);
   subscriber(snapshot);
   await waitFor(() => !panelRoot.querySelector('#select').disabled);
-  assert(panelRoot.querySelector('#selector').hidden && panelRoot.querySelector('#select').textContent === 'Save image crops', 'Layout image selection opens crop editor instead of picker');
+  assert(panelRoot.querySelector('#selector').hidden && panelRoot.querySelector('#select').textContent === 'Save image settings', 'Layout image selection opens image settings instead of picker');
   const panelX = panelRoot.querySelector('[name="x"]');
   panelX.value = 180;
   panelX.dispatchEvent(new Event('input'));
@@ -402,6 +526,9 @@ try {
   const draftX = refreshRoot.querySelector('[name="x"]');
   draftX.value = 180;
   draftX.dispatchEvent(new Event('input'));
+  const draftBrightness = refreshRoot.querySelector('[data-image-setting="brightness"]');
+  draftBrightness.value = 25;
+  draftBrightness.dispatchEvent(new Event('input'));
   refreshRoot.querySelector('[data-action="add-crop"]').click();
   assert(refreshRoot.querySelector('#select').disabled, 'Pending crop creation disables the panel save action');
   refreshRoot.querySelector('[name="cropName"]').value = 'Local Banner';
@@ -422,6 +549,7 @@ try {
   assert(
     refreshedCrops[0].crop.x === 180
     && refreshedCrops[3].name === 'Local Banner' && refreshedCrops[3].crop.x === 180
+    && readImageConfig(refreshedBlock).brightness === 25
     && refreshedSaves[0].options.expected.html === hostSnapshot.html,
     'Fresh guarded saves retain edited rectangles and added crops across selection-only and unrelated changes',
   );

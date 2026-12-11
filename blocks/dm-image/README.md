@@ -74,20 +74,20 @@ rectangles from normalized coordinates to original-image pixels.
 Choose **Smart Crop** and move its rectangle by dragging it, or resize using
 its bottom-right corner. Alternatively edit **Left (px)**, **Top (px)**,
 **Crop width (px)**, and **Crop height (px)** with the Spectrum controls.
-Click **Save image crops** to update that block's **Smart Crops** JSON with
+Click **Save image settings** to update that block's **Smart Crops** JSON with
 EW's guarded replacement, then wait for autosave. Saving refreshes the live
 document first, preserving crop drafts across selection-only changes.
 Changes to the selected block or edit access prevent saving; document changes
 after the refresh still fail EW's exact-content guard.
 **Choose another asset** returns to the asset picker.
-**Back to image crops** reloads saved settings, discarding unsaved edits.
+**Back to image settings** reloads saved settings, discarding unsaved edits.
 
 Use **+** at the right of **Smart Crop** to add a block-local crop. Enter a
 unique name and positive whole-pixel target width and height, then click
 **Add crop**. The target ratio determines responsive crop selection. The new
 crop starts with the selected rectangle, or the full original image if no
 delivered crops exist. Adjust it with the existing rectangle/coordinate tools
-and click **Save image crops**. **Cancel** discards only the pending addition.
+and click **Save image settings**. **Cancel** discards only the pending addition.
 Finish or cancel the addition before saving or switching crops. New crops
 never modify asset metadata.
 
@@ -129,6 +129,56 @@ available. Existing rectangles whose source dimensions no longer match the
 asset are rejected, not automatically remapped.
 The visual editor requires an OpenAPI asset with valid dimensions and crop
 metadata; Scene7 delivery remains supported but has no metadata crop editor.
+
+### Transform and adjust in CCA
+
+The image editor has **Transform** and **Adjust** tabs. Switching tabs retains
+both drafts, and **Save image settings** saves them together with the same guarded
+replacement used for crops.
+
+**Transform** includes natural proportions, fill-frame and show-entire-image fit
+modes, clockwise rotation in 90-degree steps, and horizontal/vertical flipping.
+Select a crop aspect ratio to lock its proportions. Width/height edits and corner
+resizing then change both dimensions together, rounded to whole pixels and bounded
+by the source. The lock is stored as optional `lockAspectRatio: true` on that crop.
+Turning the lock off restores freeform editing. Zoom changes the selected crop's
+rectangle around its center; it does not use a server-side scale command.
+Zoom is relative to the current crop and returns to 1 after manual coordinate
+edits or reopening; the resulting crop rectangle remains saved. Click
+the original image outside the rectangle to center the crop on that subject.
+
+**Adjust** provides brightness, contrast, saturation, blur and opacity sliders,
+black-and-white, and an optional tint color. Individual resets restore each
+adjustment. **Reset image settings** restores global fit, orientation and
+adjustments but retains crop rectangles. Neutral modifiers are omitted, not sent
+as zero-valued transformations.
+
+Global settings are stored in an optional **Image Config** JSON row, for example:
+
+```json
+{"brightness":25,"saturation":-100,"rotate":90,"fit":"contain","opacity":60}
+```
+
+Only allowlisted OpenAPI settings are accepted. `opacity` maps to
+`transparency=100-opacity`; tint maps to the verified colorize treatment.
+The row is removed from visible output. Every responsive source receives the
+same adjustments, while crop selection remains breakpoint-specific. Frame fit
+uses the block's 1:1, 4:3 and 16:9 target ratios. Rotation is applied after cropping,
+and custom output widths account for the rotated rectangle's pixel width.
+Existing blocks without Image Config keep their authored modifiers unchanged;
+an explicit config replaces managed URL modifiers while preserving unrelated
+delivery commands. Supported existing URL adjustments initialize the editor.
+
+The **Delivery preview** requests actual transformed images, with selected-crop
+and mobile/tablet/desktop views. The coordinate editor always shows the original
+image so that transforms do not change its coordinate space. Preview failures do
+not save or silently substitute another image. The page changes only after Save.
+
+Preset-driven images disable manual editing rather than silently overriding the
+preset. Choose a rendition without a preset to customize it. Selecting a different
+asset, or a preset rendition, clears old Image Config. DM background-color and
+preset discovery are not exposed because live checks did not verify them reliably.
+There are no text overlays in this standalone image block.
 
 ### Responsive selection
 

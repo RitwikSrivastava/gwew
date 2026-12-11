@@ -1,4 +1,5 @@
 import { validateCropRectangle, validateSmartCrops } from '../../scripts/smart-crops.js';
+import { validateImageConfig } from '../../scripts/image-config.js';
 
 export function cropAssetUrl(href) {
   const url = new URL(href);
@@ -91,12 +92,16 @@ export function selectedDmImage(snapshot) {
   return block?.classList.contains('dm-image') ? block : null;
 }
 
-export function withCropMetadata(block, html, crops) {
+export function withCropMetadata(block, html, crops, config) {
   const clone = block.cloneNode(true);
   const metadataRows = [...clone.children].filter((row) => row.children.length === 2
     && row.firstElementChild.textContent.trim().toLowerCase() === 'smart crops');
   if (metadataRows.length > 1) throw new Error('DM Image has duplicate Smart Crops rows.');
-  const imageRow = [...clone.children].find((row) => !metadataRows.includes(row));
+  const configRows = [...clone.children].filter((row) => row.children.length === 2
+    && row.firstElementChild.textContent.trim().toLowerCase() === 'image config');
+  if (configRows.length > 1) throw new Error('DM Image has duplicate Image Config rows.');
+  const imageRow = [...clone.children].find((row) => !metadataRows.includes(row)
+    && !configRows.includes(row));
   const cells = [...(imageRow?.children || [])];
   let imageCell;
   if (cells.length === 1) [imageCell] = cells;
@@ -114,6 +119,16 @@ export function withCropMetadata(block, html, crops) {
   value.append(paragraph);
   row.replaceChildren(label, value);
   if (!row.parentElement) clone.append(row);
+  if (config === null) configRows[0]?.remove();
+  else if (config !== undefined) {
+    const configRow = configRows[0] || document.createElement('div');
+    const configLabel = document.createElement('div');
+    configLabel.textContent = 'Image Config';
+    const configValue = document.createElement('div');
+    configValue.textContent = JSON.stringify(validateImageConfig(config));
+    configRow.replaceChildren(configLabel, configValue);
+    if (!configRow.parentElement) clone.append(configRow);
+  }
   [clone, ...clone.querySelectorAll('*')].forEach((element) => {
     ['data-block-index', 'data-prose-index', 'data-image-index'].forEach((name) => {
       element.removeAttribute(name);

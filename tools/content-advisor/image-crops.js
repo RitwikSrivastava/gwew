@@ -1,6 +1,9 @@
 import './vendor/spectrum.min.js';
 import { validateCropRectangle, validateSmartCrops } from '../../scripts/smart-crops.js';
 import { cropAssetUrl, discoverCropRectangles } from './smart-crops.js';
+import { imageHasPreset } from '../../scripts/image-config.js';
+import mountImageSettings from './image-settings.js';
+import resizeCrop from './crop-geometry.js';
 
 function element(tag, text, attributes = {}) {
   const node = document.createElement(tag);
@@ -20,10 +23,10 @@ export default function mountImageCropEditor(root, options = {}) {
     });
     owner.head.append(sheet);
   }
-  const section = element('section', '', { class: 'image-crop-editor', 'aria-label': 'Image Smart Crop editor' });
+  const section = element('section', '', { class: 'image-crop-editor', 'aria-label': 'Image settings' });
   section.hidden = true;
-  const heading = element('h2', 'Image Smart Crops');
-  const help = element('p', 'Edits affect only this block, not the asset. Coordinates are whole pixels in the original image, measured from its top-left corner. Drag the rectangle to move it; drag its corner to resize. Use coordinate fields for keyboard editing.');
+  const heading = element('h2', 'Image settings');
+  const help = element('p', 'Drag to move or resize the crop. Click the original image to center the crop on a subject. Coordinate fields use whole original-image pixels.');
   const status = element('p', '', { role: 'status' });
   const pickerLabel = element('sp-field-label', 'Smart Crop', { for: 'image-crop-name' });
   const picker = element('sp-picker', '', { id: 'image-crop-name', label: 'Smart Crop' });
@@ -96,26 +99,60 @@ export default function mountImageCropEditor(root, options = {}) {
   const revert = element('sp-button', 'Revert to delivered crop', {
     variant: 'secondary', 'data-action': 'revert-crop',
   });
-  section.append(heading, help, status, pickerLabel, pickerRow, newCrop);
-  section.append(dimensions, stage, fields, revert);
+  let ready = false;
+  let crops = [];
+  let active = '';
+  let sourceHref;
+  section.append(heading, element('p', 'Changes apply only to this block. The original DAM asset is unchanged.'), status);
+  const settings = mountImageSettings(section, () => {
+    onChange();
+    if (ready) settings.preview(sourceHref, crops, active);
+  });
+  const ratioPicker = element('sp-picker', '', {
+    label: 'Crop aspect ratio', name: 'cropRatio', id: 'image-crop-ratio',
+  });
+  [['target', 'Selected crop target'], ['original', 'Original image'], ['1:1', 'Square (1:1)'],
+    ['4:3', 'Landscape (4:3)'], ['16:9', 'Wide (16:9)'], ['3:4', 'Portrait (3:4)'], ['9:16', 'Tall (9:16)']]
+    .forEach(([value, label]) => ratioPicker.append(element('sp-menu-item', label, { value })));
+  const lockRatio = element('sp-switch', 'Lock aspect ratio', { name: 'lockAspectRatio' });
+  const zoom = element('sp-slider', '', { name: 'cropZoom', 'data-action': 'crop-zoom' });
+  zoom.label = 'Zoom current crop';
+  zoom.min = 1;
+  zoom.max = 4;
+  zoom.step = 0.05;
+  zoom.value = 1;
+  settings.transform.append(help, pickerLabel, pickerRow, newCrop);
+  settings.transform.append(element('sp-field-label', 'Crop aspect ratio', { for: ratioPicker.id }), ratioPicker, lockRatio);
+  settings.transform.append(dimensions, stage, fields, zoom, revert);
   const footer = root.querySelector('footer');
   if (footer) footer.before(section);
   else (root.body || root).append(section);
   let generation = 0;
-  let ready = false;
-  let crops = [];
   let delivered = new Map();
-  let active = '';
   let dirty = false;
   let drag;
   let sourceWidth;
   let sourceHeight;
+  let preset = false;
+  let dimensionChanged;
+  let zoomBase;
+  let zoomName;
+  const notifyChange = () => {
+    if (ready) settings.preview(sourceHref, crops, active);
+    onChange();
+  };
   const message = (text, error = false) => {
     status.textContent = text;
     status.setAttribute('role', error ? 'alert' : 'status');
   };
   const current = () => crops.find((crop) => crop.name === active);
   const coordinates = () => current()?.crop || delivered.get(active)?.crop;
+  const targetRatio = () => current().aspectRatio.width / current().aspectRatio.height;
+  const resetZoom = () => {
+    zoomBase = coordinates() ? { ...coordinates() } : undefined;
+    zoomName = active;
+    zoom.value = 1;
+  };
   const draw = () => {
     const crop = coordinates();
     rectangle.hidden = !crop;
@@ -127,29 +164,54 @@ export default function mountImageCropEditor(root, options = {}) {
   };
   const render = () => {
     const crop = coordinates();
+    const disabled = !ready || !newCrop.hidden || preset;
     Object.entries(controls).forEach(([key, control]) => {
-      control.disabled = !ready || !crop || !newCrop.hidden;
+      control.disabled = disabled || !crop;
       control.value = crop?.[key] ?? 0;
       control.max = key === 'x' || key === 'width' ? sourceWidth : sourceHeight;
     });
-    picker.disabled = !ready || !crops.length || !newCrop.hidden;
-    addCrop.disabled = !ready || !newCrop.hidden;
+    picker.disabled = disabled || !crops.length;
+    addCrop.disabled = disabled;
     picker.value = active;
-    revert.disabled = !ready || !newCrop.hidden || !current()?.crop || !delivered.has(active);
+    revert.disabled = disabled || !current()?.crop || !delivered.has(active);
+    ratioPicker.disabled = disabled || !crop;
+    lockRatio.disabled = disabled || !crop;
+    zoom.disabled = disabled || !crop;
+    lockRatio.checked = Boolean(current()?.lockAspectRatio);
+    const ratio = crop ? targetRatio() : 0;
+    const knownRatio = ['1:1', '4:3', '16:9', '3:4', '9:16'].find((value) => {
+      const [width, height] = value.split(':').map(Number);
+      return Math.abs(width / height - ratio) < 0.00001;
+    });
+    ratioPicker.value = knownRatio || 'target';
+    if (crop) {
+      ratioPicker.querySelector('[value="target"]').textContent = `Target (${Number(ratio.toFixed(2))}:1)`;
+    }
+    settings.setDisabled(disabled);
+    if (zoomName !== active) resetZoom();
     dirty = false;
     draw();
+    if (ready) settings.preview(sourceHref, crops, active);
   };
   const commit = () => {
     if (!dirty) return;
-    const crop = validateCropRectangle({
+    let crop = validateCropRectangle({
       ...Object.fromEntries(Object.entries(controls).map(([key, control]) => [
         key, control.value === '' || control.value == null ? NaN : Number(control.value),
       ])),
       sourceWidth,
       sourceHeight,
     });
+    if (current().lockAspectRatio && dimensionChanged) {
+      const width = dimensionChanged === 'height' ? crop.height * targetRatio() : crop.width;
+      crop = resizeCrop(crop, width, crop.height, targetRatio());
+      controls.width.value = crop.width;
+      controls.height.value = crop.height;
+    }
     current().crop = crop;
     dirty = false;
+    dimensionChanged = undefined;
+    resetZoom();
     revert.disabled = !delivered.has(active);
     draw();
     message('Custom crop — applies only to this block.');
@@ -158,10 +220,10 @@ export default function mountImageCropEditor(root, options = {}) {
     newCrop.hidden = true;
     addCrop.setAttribute('aria-expanded', 'false');
     render();
-    onChange();
+    notifyChange();
   };
   addCrop.addEventListener('click', () => {
-    if (!ready || !newCrop.hidden) return;
+    if (!ready || !newCrop.hidden || preset) return;
     try {
       commit();
       newControls.cropName.value = '';
@@ -173,7 +235,7 @@ export default function mountImageCropEditor(root, options = {}) {
       render();
       message('Name the new crop and choose its target dimensions.');
       newControls.cropName.focus();
-      onChange();
+      notifyChange();
     } catch (error) {
       message(error.message, true);
     }
@@ -189,7 +251,7 @@ export default function mountImageCropEditor(root, options = {}) {
     cancelCrop.click();
   });
   createCrop.addEventListener('click', () => {
-    if (!ready || newCrop.hidden) return;
+    if (!ready || newCrop.hidden || preset) return;
     try {
       const name = newControls.cropName.value.trim();
       newControls.cropName.invalid = !name || name.length > 100
@@ -228,11 +290,14 @@ export default function mountImageCropEditor(root, options = {}) {
     }
   });
   Object.values(controls).forEach((control) => {
-    control.addEventListener('input', () => { dirty = true; });
+    control.addEventListener('input', () => {
+      dirty = true;
+      if (['width', 'height'].includes(control.name)) dimensionChanged = control.name;
+    });
     control.addEventListener('change', () => {
       dirty = true;
       try { commit(); } catch (error) { message(error.message, true); }
-      onChange();
+      notifyChange();
     });
   });
   picker.addEventListener('change', () => {
@@ -240,6 +305,7 @@ export default function mountImageCropEditor(root, options = {}) {
       commit();
       if (!crops.some((crop) => crop.name === picker.value)) return;
       active = picker.value;
+      resetZoom();
       message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
       render();
     } catch (error) {
@@ -250,12 +316,81 @@ export default function mountImageCropEditor(root, options = {}) {
   revert.addEventListener('click', () => {
     if (!ready || !delivered.has(active)) return;
     delete current().crop;
+    resetZoom();
     message('Delivered Smart Crop restored. Save to update this block.');
     render();
-    onChange();
+    notifyChange();
+  });
+  const applyRatio = () => {
+    if (!ready || preset || !current() || !newCrop.hidden) return;
+    try {
+      commit();
+      current().lockAspectRatio = lockRatio.checked;
+      if (lockRatio.checked) {
+        const crop = coordinates();
+        current().crop = resizeCrop(crop, crop.width, crop.height, targetRatio(), true);
+      }
+      resetZoom();
+      render();
+      notifyChange();
+    } catch (error) { message(error.message, true); }
+  };
+  lockRatio.addEventListener('change', applyRatio);
+  ratioPicker.addEventListener('change', () => {
+    if (!ready || preset || !current() || !newCrop.hidden) return;
+    try {
+      commit();
+      const choice = ratioPicker.value;
+      let ratioDimensions = choice.split(':').map(Number);
+      if (choice === 'original') ratioDimensions = [sourceWidth, sourceHeight];
+      if (choice === 'target') {
+        ratioDimensions = [current().aspectRatio.width, current().aspectRatio.height];
+      }
+      const [width, height] = ratioDimensions;
+      current().aspectRatio = { width, height };
+      current().height = Math.max(1, Math.round((current().width * height) / width));
+      lockRatio.checked = true;
+      applyRatio();
+    } catch (error) { message(error.message, true); }
+  });
+  const zoomCrop = (event) => {
+    if (!ready || preset || !zoomBase || !newCrop.hidden) return;
+    try {
+      commit();
+      const range = event.composedPath().find((part) => part.localName === 'input' && part.type === 'range');
+      const factor = range ? Number(range.value) : zoom.value;
+      current().crop = resizeCrop(
+        zoomBase,
+        zoomBase.width / factor,
+        zoomBase.height / factor,
+        current().lockAspectRatio ? targetRatio() : null,
+        true,
+      );
+      render();
+      notifyChange();
+    } catch (error) { message(error.message, true); }
+  };
+  zoom.addEventListener('input', zoomCrop);
+  zoom.addEventListener('change', zoomCrop);
+  image.addEventListener('click', (event) => {
+    if (!ready || preset || !coordinates() || !newCrop.hidden) return;
+    const bounds = image.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    try {
+      commit();
+      const crop = { ...coordinates() };
+      const x = ((event.clientX - bounds.left) / bounds.width) * sourceWidth - crop.width / 2;
+      const y = ((event.clientY - bounds.top) / bounds.height) * sourceHeight - crop.height / 2;
+      crop.x = Math.max(0, Math.min(sourceWidth - crop.width, Math.round(x)));
+      crop.y = Math.max(0, Math.min(sourceHeight - crop.height, Math.round(y)));
+      current().crop = validateCropRectangle(crop);
+      resetZoom();
+      render();
+      notifyChange();
+    } catch (error) { message(error.message, true); }
   });
   rectangle.addEventListener('pointerdown', (event) => {
-    if (!ready || !newCrop.hidden || event.button !== 0) return;
+    if (!ready || preset || !newCrop.hidden || event.button !== 0) return;
     try { commit(); } catch (error) { message(error.message, true); return; }
     const bounds = stage.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
@@ -278,6 +413,11 @@ export default function mountImageCropEditor(root, options = {}) {
     if (drag.resize) {
       crop.width = Math.max(1, Math.min(sourceWidth - crop.x, crop.width + dx));
       crop.height = Math.max(1, Math.min(sourceHeight - crop.y, crop.height + dy));
+      if (current().lockAspectRatio) {
+        const width = Math.abs(dx / drag.crop.width) >= Math.abs(dy / drag.crop.height)
+          ? crop.width : crop.height * targetRatio();
+        Object.assign(crop, resizeCrop(crop, width, crop.height, targetRatio()));
+      }
     } else {
       crop.x = Math.max(0, Math.min(sourceWidth - crop.width, crop.x + dx));
       crop.y = Math.max(0, Math.min(sourceHeight - crop.height, crop.y + dy));
@@ -285,9 +425,9 @@ export default function mountImageCropEditor(root, options = {}) {
     current().crop = validateCropRectangle(crop);
     render();
     message('Custom crop — applies only to this block.');
-    onChange();
+    notifyChange();
   });
-  const endDrag = () => { drag = undefined; };
+  const endDrag = () => { drag = undefined; resetZoom(); };
   rectangle.addEventListener('pointerup', endDrag);
   rectangle.addEventListener('pointercancel', endDrag);
   rectangle.addEventListener('lostpointercapture', endDrag);
@@ -309,13 +449,16 @@ export default function mountImageCropEditor(root, options = {}) {
       render();
       section.hidden = true;
       image.removeAttribute('src');
+      settings.clear();
     },
-    get ready() { return ready && newCrop.hidden; },
-    async load(href, savedCrops) {
+    get ready() { return ready && newCrop.hidden && !preset; },
+    async load(href, savedCrops, config = null) {
       generation += 1;
       const request = generation;
       ready = false;
       drag = undefined;
+      sourceHref = href;
+      zoomName = undefined;
       newCrop.hidden = true;
       addCrop.setAttribute('aria-expanded', 'false');
       picker.replaceChildren();
@@ -327,6 +470,8 @@ export default function mountImageCropEditor(root, options = {}) {
       message('Loading original image dimensions and delivered Smart Crops...');
       onChange();
       try {
+        preset = imageHasPreset(href);
+        settings.reset(href, config);
         const saved = validateSmartCrops(savedCrops);
         const metadata = await discoverCropRectangles(href, fetchMetadata);
         if (request !== generation) return false;
@@ -354,9 +499,10 @@ export default function mountImageCropEditor(root, options = {}) {
         dimensions.textContent = `Original image: ${sourceWidth} × ${sourceHeight} pixels.`;
         ready = true;
         render();
-        if (!crops.length) message('No delivered Smart Crops. Use + to add a custom crop.');
+        if (preset) message('This image uses a preset. Choose a rendition without a preset to use custom image settings.');
+        else if (!crops.length) message('No delivered Smart Crops. Use + to add a custom crop.');
         else message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
-        onChange();
+        notifyChange();
         return true;
       } catch (error) {
         if (request !== generation) return false;
@@ -369,8 +515,10 @@ export default function mountImageCropEditor(root, options = {}) {
     read() {
       if (!ready) throw new Error('Wait for valid image crop metadata before saving. Saved crops have not changed.');
       if (!newCrop.hidden) throw new Error('Finish adding the new crop or cancel before saving.');
+      if (preset) throw new Error('Choose a rendition without a preset before editing.');
       commit();
       return validateSmartCrops(crops);
     },
+    readConfig() { return settings.read(); },
   };
 }

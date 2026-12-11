@@ -1,7 +1,6 @@
 import {
   imageAdjustments, imageConfigFromUrl, imageHasPreset, imageRenditionUrl, validateImageConfig,
 } from '../../scripts/image-config.js';
-import { closestSmartCrop } from '../../scripts/smart-crops.js';
 
 function node(tag, text, attributes = {}) {
   const element = document.createElement(tag);
@@ -13,18 +12,10 @@ function node(tag, text, attributes = {}) {
 export default function mountImageSettings(section, onChange) {
   let values = {};
   const preview = node('figure', '', { class: 'image-settings-preview' });
-  const previewMode = node('sp-picker', '', {
-    id: 'image-preview-screen', label: 'Preview screen size', 'aria-label': 'Preview screen size',
-  });
-  [['selected', 'Crop being edited'], ['mobile', 'Mobile'], ['tablet', 'Tablet'], ['desktop', 'Desktop']]
-    .forEach(([value, label]) => previewMode.append(node('sp-menu-item', label, { value })));
-  previewMode.value = 'selected';
   const previewContext = node('p', '', { class: 'image-settings-preview-context' });
   const previewImage = node('img', '', { alt: 'Dynamic Media delivery preview' });
   const previewStatus = node('p', '', { role: 'status', class: 'image-settings-preview-status' });
   preview.append(
-    node('sp-field-label', 'Preview screen size (does not change your edits)', { for: previewMode.id }),
-    previewMode,
     previewContext,
     previewImage,
     previewStatus,
@@ -136,12 +127,9 @@ export default function mountImageSettings(section, onChange) {
   const renderPreview = () => {
     if (!source) return;
     try {
-      const mode = previewMode.value;
-      const ratio = { mobile: 1, tablet: 4 / 3, desktop: 16 / 9 }[mode];
-      const crop = ratio ? closestSmartCrop(entries, ratio)
-        : entries.find((entry) => entry.name === selected);
+      const crop = entries.find((entry) => entry.name === selected);
       previewContext.textContent = crop
-        ? `Preview uses crop "${crop.name}". You are editing "${selected}".`
+        ? `Previewing crop "${crop.name}".`
         : 'Preview uses the original image without a crop.';
       const config = imageHasPreset(source) ? null : read();
       const url = imageRenditionUrl(
@@ -149,7 +137,7 @@ export default function mountImageSettings(section, onChange) {
         640,
         crop,
         config,
-        ratio || (crop ? crop.aspectRatio.width / crop.aspectRatio.height : 16 / 9),
+        crop ? crop.aspectRatio.width / crop.aspectRatio.height : undefined,
       );
       if (previewImage.getAttribute('src') === url) return;
       previewStatus.textContent = 'Loading delivery preview...';
@@ -159,7 +147,6 @@ export default function mountImageSettings(section, onChange) {
       previewImage.removeAttribute('src');
     }
   };
-  previewMode.addEventListener('change', renderPreview);
   previewImage.addEventListener('load', () => { previewStatus.textContent = 'Delivery preview only. Save to update the page.'; });
   previewImage.addEventListener('error', () => { previewStatus.textContent = 'Delivery preview unavailable. Check the delivery URL and access permissions.'; });
   return {
@@ -169,7 +156,6 @@ export default function mountImageSettings(section, onChange) {
       clearTimeout(timer);
       source = undefined;
       previewImage.removeAttribute('src');
-      previewMode.value = 'selected';
       tabs.selected = 'crop';
       resetValues(config ?? (imageHasPreset(href) ? {} : imageConfigFromUrl(href)));
     },

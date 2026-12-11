@@ -270,8 +270,16 @@ try {
     fetchMetadata: async () => Response.json({ ...metadata, repositoryMetadata: {} }),
   });
   assert(
-    await emptyEditor.load(base, []) && !emptyEditor.read().length,
+    await emptyEditor.load(base, [], { fit: 'contain' }) && !emptyEditor.read().length,
     'Valid image dimensions permit custom crops even without delivered Smart Crops',
+  );
+  const originalPreview = emptyRoot.querySelector('.image-settings-preview img');
+  await waitFor(() => originalPreview.getAttribute('src'));
+  assert(
+    !new URL(originalPreview.src).searchParams.has('height')
+    && !new URL(originalPreview.src).searchParams.has('smartcrop')
+    && emptyRoot.querySelector('.image-settings-preview-context').textContent === 'Preview uses the original image without a crop.',
+    'Without a selected crop, Adjust previews the original image without inventing a frame ratio',
   );
   emptyRoot.querySelector('[data-action="add-crop"]').click();
   emptyRoot.querySelector('[name="cropName"]').value = 'First crop';
@@ -296,15 +304,25 @@ try {
     'The original crop editor is initially visible while image adjustments and their preview are separate',
   );
   const originalCrops = JSON.stringify(settingsEditor.read());
-  const screen = settingsRoot.querySelector('#image-preview-screen');
-  screen.value = 'desktop';
-  screen.dispatchEvent(new Event('change'));
+  const previewImage = settingsRoot.querySelector('.image-settings-preview img');
+  await waitFor(() => previewImage.src && new URL(previewImage.src).searchParams.get('smartcrop') === 'Small');
   assert(
     JSON.stringify(settingsEditor.read()) === originalCrops
-    && settingsRoot.querySelector('.image-settings-preview-context').textContent.includes('"Large"')
-    && settingsRoot.querySelector('.image-settings-preview-context').textContent.includes('"Small"'),
-    'Screen preview identifies the rendered and edited crops without modifying either',
+    && !settingsRoot.querySelector('#image-preview-screen')
+    && settingsRoot.querySelector('.image-settings-preview-context').textContent === 'Previewing crop "Small".',
+    'Adjust previews the selected crop by its actual name without extra screen-size modes',
   );
+  const settingsCropPicker = settingsRoot.querySelector('#image-crop-name');
+  settingsCropPicker.value = 'Medium';
+  settingsCropPicker.dispatchEvent(new Event('change'));
+  await waitFor(() => new URL(previewImage.src).searchParams.get('smartcrop') === 'Medium');
+  assert(
+    JSON.stringify(settingsEditor.read()) === originalCrops
+    && settingsRoot.querySelector('.image-settings-preview-context').textContent === 'Previewing crop "Medium".',
+    'Changing the crop selection updates the adjustment preview without modifying saved crops',
+  );
+  settingsCropPicker.value = 'Small';
+  settingsCropPicker.dispatchEvent(new Event('change'));
   assert(
     !settingsRoot.querySelector('[name="cropRatio"]')
     && !settingsRoot.querySelector('[name="lockAspectRatio"]')
@@ -341,6 +359,12 @@ try {
     settingsEditor.readConfig().brightness === 35 && settingsEditor.readConfig().saturation === -100
     && settingsEditor.read()[0].crop.width === 160,
     'Switching tabs preserves both crop and adjustment drafts',
+  );
+  await waitFor(() => new URL(previewImage.src).searchParams.get('brightness') === '35');
+  assert(
+    new URL(previewImage.src).searchParams.get('crop') === '287,0,160,45'
+    && !new URL(previewImage.src).searchParams.has('smartcrop'),
+    'Adjust previews the selected crop rectangle together with draft adjustments',
   );
   settingsRoot.querySelector('[data-action="reset-image-settings"]').click();
   assert(

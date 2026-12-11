@@ -171,8 +171,8 @@ lock, zoom or extra reframing controls. Adjust keeps frame fit, flip/rotation, b
 contrast, saturation, black-and-white, blur, opacity and optional tint.
 Changes remain drafts across tabs. Crop shows the original image for positioning;
 Adjust shows the delivered-image preview. The two images are never displayed
-together. Preview screen sizes only simulate responsive selection and identify
-the displayed crop without changing which crop is being edited.
+together. Adjust always previews the crop selected in Crop, identified by its
+actual name, without a separate screen-size selector.
 
 **Save image settings** atomically saves Smart Crops and an allowlisted
 **Image Config** JSON row. Configuration applies to all responsive sources.

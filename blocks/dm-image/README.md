@@ -146,9 +146,9 @@ formerly locked crop clears that obsolete lock.
 
 **Adjust** has its own delivered-image preview and the global display settings:
 natural proportions, fill-frame and fit-entire-crop modes, clockwise rotation in
-90-degree steps, and horizontal/vertical flipping. Preview screen sizes only
-simulate responsive selection and identify which crop is displayed; they never
-change the crop being edited. Only the active tab's image is shown.
+90-degree steps, and horizontal/vertical flipping. The preview always uses the
+crop selected in **Crop** and identifies it by its actual name; there is no
+separate screen-size selector. Only the active tab's image is shown.
 
 Adjust also provides brightness, contrast, saturation, blur and opacity sliders,
 black-and-white, and an optional tint color. Individual resets restore each

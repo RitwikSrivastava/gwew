@@ -555,6 +555,22 @@ try {
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     assert(disposedPlayers === 2, 'Removing inline players disposes viewer resources');
 
+    const detachedVideo = new DOMParser().parseFromString(videoHtml, 'text/html').body.firstElementChild;
+    detachedVideo.remove();
+    const embedsBeforeMount = embeds.length;
+    await decorateVideo(detachedVideo);
+    assert(embeds.length === embedsBeforeMount, 'Detached EW decoration does not initialize before mounting or block replacement');
+    fixture.append(detachedVideo);
+    await detachedVideo.querySelector('.dm-video-player').ready;
+    assert(
+      detachedVideo.querySelector('video')
+      && detachedVideo.querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#ff6600',
+      'Mounting an EW-decorated replacement initializes the viewer with its saved configuration',
+    );
+    fixture.replaceChildren();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    assert(disposedPlayers === 3, 'Removing a deferred replacement disposes its player');
+
     const retryHtml = videoBlockHtml(videoHref.replace('delivery-example', 'delivery-retry'), alt, {});
     failedLoader = true;
     fixture.innerHTML = retryHtml;
@@ -641,6 +657,33 @@ try {
     range.value = value;
     range.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   };
+  const accentSwatch = accentControl.closest('.video-color-field').querySelector('sp-swatch');
+  await accentSwatch.updateComplete;
+  accentSwatch.click();
+  const accentPicker = document.getElementById(accentSwatch.getAttribute('aria-controls'));
+  assert(
+    !accentPicker.hidden && accentSwatch.getAttribute('aria-expanded') === 'true',
+    'The color swatch opens an accessible interactive picker',
+  );
+  await changeSlider(accentPicker.querySelector('sp-slider'), '25');
+  assert(
+    accentControl.value === 'rgba(18, 52, 86, 0.25)',
+    'Opacity-only changes preserve exact authored RGB channels',
+  );
+  const colorArea = accentPicker.querySelector('sp-color-area');
+  colorArea.color = 'rgb(255, 0, 0)';
+  colorArea.dispatchEvent(new Event('change', { bubbles: true }));
+  await changeSlider(accentPicker.querySelector('sp-slider'), '25');
+  assert(
+    accentControl.value === 'rgba(255, 0, 0, 0.25)'
+    && accentSwatch.color === accentControl.value,
+    'Visual color selection and opacity synchronize the saved CSS value and swatch',
+  );
+  accentPicker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert(
+    accentPicker.hidden && accentSwatch.getAttribute('aria-expanded') === 'false',
+    'Escape closes the picker without discarding the chosen color',
+  );
   await changeSlider(controlSizeSlider, '1.5');
   await changeSlider(playSizeSlider, '2');
   fixture.querySelector('[name="--dm-big-play-border-radius"]').value = '50%';
@@ -652,7 +695,7 @@ try {
   await videoPanel.handleSelection([videoAsset]);
   const insertedVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
-    && readVideoConfig(insertedVideo).styles['--dm-accent-color'] === '#123456'
+    && readVideoConfig(insertedVideo).styles['--dm-accent-color'] === 'rgba(255, 0, 0, 0.25)'
     && readVideoConfig(insertedVideo).styles['--dm-big-play-border-radius'] === '50%'
     && readVideoConfig(insertedVideo).styles['--dm-control-bar-scale'] === '1.5em'
     && readVideoConfig(insertedVideo).styles['--dm-big-play-scale'] === '2em'

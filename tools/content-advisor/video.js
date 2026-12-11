@@ -114,29 +114,91 @@ function selectField(parent, name, title, options, value) {
   return select;
 }
 
-function colorSwatch(input, definition) {
+function colorPicker(input, definition) {
   const row = document.createElement('div');
   row.className = 'video-color-field';
   const swatch = document.createElement('sp-swatch');
-  swatch.setAttribute('aria-hidden', 'true');
-  swatch.inert = true;
+  swatch.label = `Choose ${definition.label.toLowerCase()}`;
+  const picker = document.createElement('div');
+  picker.className = 'video-color-picker';
+  picker.id = `${input.id}-picker`;
+  picker.hidden = true;
+  picker.setAttribute('role', 'group');
+  picker.setAttribute('aria-label', `${definition.label} picker`);
+  swatch.setAttribute('aria-controls', picker.id);
+  swatch.setAttribute('aria-expanded', 'false');
+  const area = document.createElement('sp-color-area');
+  area.labelX = 'Saturation';
+  area.labelY = 'Brightness';
+  const hue = document.createElement('sp-color-slider');
+  hue.label = 'Hue';
+  const opacity = document.createElement('sp-slider');
+  opacity.label = 'Opacity (%)';
+  opacity.min = 0;
+  opacity.max = 100;
+  opacity.step = 1;
+  picker.append(area, hue, opacity);
+  const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const channels = (color) => {
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data;
+  };
+  let rgb;
   input.before(row);
   row.append(input, swatch);
+  row.after(picker);
   const sync = () => {
     const color = input.value.trim() || definition.placeholder;
     try {
       validateVideoConfig({ styles: { [input.name]: color } });
       swatch.color = color;
       swatch.nothing = false;
+      const [r, g, b, a] = channels(color);
+      rgb = [r, g, b];
+      area.color = `rgb(${r}, ${g}, ${b})`;
+      hue.value = area.hue;
+      opacity.value = Math.round((a / 255) * 100);
       input.invalid = false;
     } catch {
       swatch.nothing = true;
       input.invalid = true;
     }
   };
+  swatch.addEventListener('change', () => {
+    picker.hidden = !swatch.selected;
+    swatch.setAttribute('aria-expanded', String(swatch.selected));
+  });
+  const close = () => {
+    picker.hidden = true;
+    swatch.selected = false;
+    swatch.setAttribute('aria-expanded', 'false');
+  };
+  picker.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    close();
+    swatch.focus();
+  });
+  const choose = (event) => {
+    if (event.currentTarget === hue) area.hue = hue.value;
+    if (event.currentTarget !== opacity) rgb = [...channels(area.color)].slice(0, 3);
+    const [r, g, b] = rgb;
+    const alpha = opacity.value / 100;
+    input.value = alpha === 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    input.invalid = false;
+    swatch.color = input.value;
+    swatch.nothing = false;
+    hue.value = area.hue;
+  };
+  [area, hue, opacity].forEach((control) => {
+    control.addEventListener('input', choose);
+    control.addEventListener('change', choose);
+  });
   input.addEventListener('input', sync);
   sync();
-  return sync;
+  return () => { sync(); close(); };
 }
 
 function sizeSlider(input, definition) {
@@ -212,7 +274,7 @@ export default function mountVideoConfigurator(root) {
     const input = field(styles, name, definition.label);
     input.placeholder = definition.placeholder;
     input.maxlength = 100;
-    if (definition.type === 'color') stylePreviews.push(colorSwatch(input, definition));
+    if (definition.type === 'color') stylePreviews.push(colorPicker(input, definition));
     if (definition.type === 'length') stylePreviews.push(sizeSlider(input, definition));
     return input;
   });

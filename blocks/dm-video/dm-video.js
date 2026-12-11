@@ -2,6 +2,16 @@ import { readVideoConfig, videoDeliveryUrl, videoViewerParams } from '../../scri
 
 const viewerLoaders = new Map();
 
+class VideoPlayer extends HTMLElement {
+  connectedCallback() {
+    if (this.initialize) this.ready ??= this.initialize();
+  }
+}
+
+if (!customElements.get('dm-video-player')) {
+  customElements.define('dm-video-player', VideoPlayer);
+}
+
 function loadViewer(url) {
   const src = `${url.origin}/adobe/assets/urn:aaid:aem:dmviewers-html5/as/DMVideoViewer.js`;
   if (!viewerLoaders.has(src)) {
@@ -33,39 +43,43 @@ export default async function decorate(block) {
   if (!link) throw new Error('DM Video requires a video delivery link.');
   const url = videoDeliveryUrl(link.href);
   const params = videoViewerParams(url.href, config);
-  const container = document.createElement('div');
+  const container = document.createElement('dm-video-player');
   container.id = `dm-video-${crypto.randomUUID()}`;
   container.className = 'dm-video-player';
   container.setAttribute('role', 'group');
   const title = link.title?.trim();
   container.setAttribute('aria-label', title && title !== link.href ? title : 'Video player');
   container.dataset.viewerConfig = JSON.stringify(config);
-  block.replaceChildren(container);
-  try {
-    const Viewer = await loadViewer(url);
-    if (!container.isConnected) return;
-    const viewer = new Viewer({ containerId: container.id, params });
-    const player = await viewer.init();
-    if (!container.isConnected) {
-      player?.dispose?.();
-      return;
-    }
-    container.querySelectorAll('.video-js').forEach((element) => {
-      Object.entries(config.styles).forEach(([name, value]) => {
-        element.style.setProperty(name, value);
-      });
-    });
-    const observer = new MutationObserver(() => {
+  container.initialize = async () => {
+    try {
+      const Viewer = await loadViewer(url);
+      if (!container.isConnected) return;
+      const viewer = new Viewer({ containerId: container.id, params });
+      const player = await viewer.init();
       if (!container.isConnected) {
-        observer.disconnect();
         player?.dispose?.();
+        return;
       }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-  } catch {
-    const message = document.createElement('p');
-    message.setAttribute('role', 'alert');
-    message.textContent = 'This video could not be loaded. Check its delivery URL, viewer availability, and access permissions.';
-    container.replaceChildren(message);
-  }
+      container.querySelectorAll('.video-js').forEach((element) => {
+        Object.entries(config.styles).forEach(([name, value]) => {
+          element.style.setProperty(name, value);
+        });
+      });
+      const observer = new MutationObserver(() => {
+        if (!container.isConnected) {
+          observer.disconnect();
+          player?.dispose?.();
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    } catch {
+      const message = document.createElement('p');
+      message.setAttribute('role', 'alert');
+      message.textContent = 'This video could not be loaded. Check its delivery URL, viewer availability, and access permissions.';
+      container.replaceChildren(message);
+    }
+  };
+  // EW decorates replacement blocks detached, then mounts them after decoration resolves.
+  block.replaceChildren(container);
+  await container.ready;
 }

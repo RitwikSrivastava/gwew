@@ -24,6 +24,8 @@
     "@babel/eslint-parser": "7.29.17",
     "@spectrum-web-components/button": "1.12.6",
     "@spectrum-web-components/checkbox": "1.12.6",
+    "@spectrum-web-components/color-area": "1.12.6",
+    "@spectrum-web-components/color-slider": "1.12.6",
     "@spectrum-web-components/field-label": "1.12.6",
     "@spectrum-web-components/help-text": "1.12.6",
     "@spectrum-web-components/menu": "1.12.6",

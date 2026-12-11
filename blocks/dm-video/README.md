@@ -65,7 +65,8 @@ The block uses the viewer's direct embed API, not an iframe. It loads
 `DMVideoViewer.js` from the saved `/play` URL's delivery origin and calls
 `new dmviewers.VideoViewer({ containerId, params }).init()` in a uniquely named
 container inside the block. The loader is shared by videos on the same delivery
-host. Removing a block disposes its initialized player.
+host. Players initialize when attached to the document, including blocks decorated
+off-DOM by EW Layout before replacement. Removing a block disposes its initialized player.
 
 The `/play` asset path supplies `/manifest.mpd`, `/manifest.m3u8`, and
 `/as/thumbnail.jpeg?preferwebp=true`. The saved JSON supplies viewer parameters.

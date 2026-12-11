@@ -8,6 +8,8 @@ const output = 'tools/content-advisor/vendor/spectrum.min.js';
 const modules = [
   'button/sp-button.js',
   'checkbox/sp-checkbox.js',
+  'color-area/sp-color-area.js',
+  'color-slider/sp-color-slider.js',
   'field-label/sp-field-label.js',
   'help-text/sp-help-text.js',
   'menu/sp-menu-item.js',

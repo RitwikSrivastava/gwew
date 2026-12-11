@@ -132,6 +132,27 @@
   flex: none;
 }
 
+.content-advisor #video-configurator .video-color-picker {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--spectrum-gray-300, #ddd);
+  border-radius: 8px;
+}
+
+.content-advisor #video-configurator .video-color-picker[hidden] {
+  display: none;
+}
+
+.content-advisor #video-configurator sp-color-area {
+  width: 100%;
+  height: 160px;
+}
+
+.content-advisor #video-configurator sp-color-slider {
+  width: 100%;
+}
+
 .content-advisor #video-configurator sp-slider {
   width: 100%;
   min-width: 0;

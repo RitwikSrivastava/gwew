@@ -192,6 +192,8 @@ try {
   await rejects(() => editor.read(), 'Out-of-bounds coordinate edits block saving');
   root.querySelector('[data-action="revert-crop"]').click();
   assert(!editor.read()[0].crop, 'Revert removes override and restores delivered named crop');
+  root.querySelector('[data-action="edit-crop-shape"]').click();
+  assert(root.querySelector('.image-crop-new').hidden, 'Delivered Smart Crops cannot enter custom shape editing');
   passed.push('Spectrum coordinate editing, invalid edits blocked, revert, stale editor cleared');
 
   const addCrop = root.querySelector('[data-action="add-crop"]');
@@ -218,6 +220,7 @@ try {
   );
   root.querySelector('[name="targetWidth"]').value = 960;
   root.querySelector('[name="targetHeight"]').value = 540;
+  root.querySelector('[name="newCropShape"]').value = 'custom';
   createCrop.click();
   const added = editor.read();
   assert(
@@ -225,9 +228,9 @@ try {
     && added[3].name === 'Banner <local>' && added[3].width === 960
     && added[3].aspectRatio.height === 540 && added[3].crop.x === 287
     && !added[0].crop && !root.querySelector('local'),
-    'A new named crop preserves delivered entries, clones the current rectangle, and treats its name as text',
+    'A new named crop preserves delivered entries, fits its new shape, and treats its name as text',
   );
-  [['x', 100], ['y', 50], ['width', 400], ['height', 300]].forEach(([key, value]) => {
+  [['x', 100], ['y', 50], ['width', 400]].forEach(([key, value]) => {
     const control = root.querySelector(`[name="${key}"]`);
     control.value = value;
     control.dispatchEvent(new Event('input'));
@@ -237,7 +240,7 @@ try {
   decorateImage(localBlock);
   const localDesktop = new URL(localBlock.querySelector('source').srcset);
   assert(
-    localDesktop.searchParams.get('crop') === '100,50,400,300'
+    localDesktop.searchParams.get('crop') === '100,50,400,225'
     && !localDesktop.searchParams.has('smartcrop'),
     'Added crops roundtrip through block JSON and participate in responsive pixel-crop delivery',
   );
@@ -259,6 +262,37 @@ try {
   assert(
     await editor.load(base, localCrops) && editor.read()[3].crop.x === 100,
     'Saved block-local crops reopen even though their names are absent from asset metadata',
+  );
+  cropPicker.value = 'Banner <local>';
+  cropPicker.dispatchEvent(new Event('change'));
+  const beforeShape = JSON.stringify(editor.read());
+  const editShape = root.querySelector('[data-action="edit-crop-shape"]');
+  assert(!editShape.hidden, 'Custom crops expose shape editing next to the unified crop selector');
+  editShape.click();
+  const newShape = root.querySelector('[name="newCropShape"]');
+  newShape.value = '3:4';
+  newShape.dispatchEvent(new Event('change'));
+  assert(
+    root.querySelector('[name="cropName"]').disabled && !editor.ready,
+    'Shape editing keeps the crop name fixed and blocks saving until applying or cancelling',
+  );
+  root.querySelector('[data-action="cancel-crop"]').click();
+  assert(JSON.stringify(editor.read()) === beforeShape, 'Cancelling shape editing preserves all crop drafts');
+  editShape.click();
+  newShape.value = '3:4';
+  newShape.dispatchEvent(new Event('change'));
+  createCrop.click();
+  const reshaped = editor.read();
+  assert(
+    reshaped.length === 4 && reshaped[3].name === 'Banner <local>'
+    && reshaped[3].aspectRatio.width === 3 && reshaped[3].aspectRatio.height === 4
+    && Math.abs(reshaped[3].crop.height - (reshaped[3].crop.width * 4) / 3) <= 1
+    && JSON.stringify(reshaped.slice(0, 3)) === JSON.stringify(localCrops.slice(0, 3)),
+    'Applying a custom shape fits a bounded rectangle and updates only the selected custom crop',
+  );
+  assert(
+    await editor.load(base, reshaped) && editor.read()[3].aspectRatio.width === 3,
+    'Custom shape changes persist when the editor reopens',
   );
   addCrop.click();
   editor.clear();
@@ -304,15 +338,16 @@ try {
   );
   settingsRoot.querySelector('[data-image-view="crop"]').click();
   assert(!cropView.hidden && resultView.hidden, 'Edit crop restores the single original-image surface');
-  const ratio = settingsRoot.querySelector('[name="cropRatio"]');
-  await ratio.updateComplete;
-  ratio.value = '16:9';
-  ratio.dispatchEvent(new Event('change'));
+  assert(
+    !settingsRoot.querySelector('[name="cropRatio"]')
+    && !settingsRoot.querySelector('[name="lockAspectRatio"]')
+    && settingsRoot.querySelector('[data-action="edit-crop-shape"]').hidden,
+    'Smart Crops have one selector and no competing shape or lock controls',
+  );
   let locked = settingsEditor.read()[0];
   assert(
-    locked.lockAspectRatio && locked.aspectRatio.width === 16
-    && Math.abs(locked.crop.height - (locked.crop.width * 9) / 16) <= 1,
-    'Choosing a ratio locks and fits a bounded rectangle and updates its responsive target',
+    !locked.crop && locked.width === 400 && locked.height === 400,
+    'Selecting a delivered crop does not rewrite its dimensions or rectangle',
   );
   const setCoordinate = (name, value) => {
     const control = settingsRoot.querySelector(`[name="${name}"]`);
@@ -321,17 +356,17 @@ try {
     control.dispatchEvent(new Event('change'));
   };
   setCoordinate('width', 160);
-  assert(settingsEditor.read()[0].crop.height === 90, 'Locked width editing adjusts height');
+  assert(settingsEditor.read()[0].crop.height === 160, 'Reframing keeps the selected Smart Crop proportions');
   setCoordinate('height', 45);
-  assert(settingsEditor.read()[0].crop.width === 80, 'Locked height editing adjusts width');
+  assert(settingsEditor.read()[0].crop.width === 45, 'Height editing preserves crop proportions too');
   const zoom = settingsRoot.querySelector('[name="cropZoom"]');
   zoom.value = 2;
   zoom.dispatchEvent(new Event('input'));
   [locked] = settingsEditor.read();
-  assert(locked.crop.width === 40 && locked.crop.height === 23, 'Zoom changes the crop instead of using an ignored server scale command');
+  assert(locked.crop.width === 23 && locked.crop.height === 23, 'Zoom changes the crop while preserving its shape');
   zoom.value = 1;
   zoom.dispatchEvent(new Event('input'));
-  assert(settingsEditor.read()[0].crop.width === 80, 'Zoom can return to its initial crop without cumulative shrinking');
+  assert(settingsEditor.read()[0].crop.width === 45, 'Zoom can return to its initial crop without cumulative shrinking');
   const brightness = settingsRoot.querySelector('[data-image-setting="brightness"]');
   brightness.value = 35;
   brightness.dispatchEvent(new Event('input'));
@@ -347,22 +382,20 @@ try {
   );
   assert(
     settingsEditor.readConfig().brightness === 35 && settingsEditor.readConfig().saturation === -100
-    && settingsEditor.read()[0].lockAspectRatio,
+    && settingsEditor.read()[0].crop.width === 45,
     'Switching tabs preserves both crop and adjustment drafts',
   );
   settingsRoot.querySelector('[data-action="reset-image-settings"]').click();
   assert(
-    !Object.keys(settingsEditor.readConfig()).length && settingsEditor.read()[0].crop.width === 80,
+    !Object.keys(settingsEditor.readConfig()).length && settingsEditor.read()[0].crop.width === 45,
     'Resetting global image settings omits neutral commands without discarding crop edits',
   );
-  ratio.value = '3:4';
-  ratio.dispatchEvent(new Event('change'));
   settingsRoot.querySelector('[data-action="revert-crop"]').click();
   const [restored] = settingsEditor.read();
   assert(
     !restored.crop && !restored.lockAspectRatio && restored.width === 400
     && restored.height === 400 && restored.aspectRatio.width / restored.aspectRatio.height === 1
-    && ratio.value === '1:1' && settingsRoot.querySelector('[name="width"]').value === 414
+    && settingsRoot.querySelector('[name="width"]').value === 414
     && settingsRoot.querySelector('[name="height"]').value === 414,
     'Restoring a Smart Crop restores target dimensions, ratio, unlocked state and delivered rectangle together',
   );

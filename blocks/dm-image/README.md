@@ -71,7 +71,7 @@ the public OpenAPI asset `/metadata` endpoint, reads the original dimensions
 from `assetMetadata`, and converts the named `repositoryMetadata.smartcrops`
 rectangles from normalized coordinates to original-image pixels.
 
-Choose **Smart Crop** and move its rectangle by dragging it, or resize using
+Choose **Crop** and move its rectangle by dragging it, or resize using
 its bottom-right corner. Open **Exact crop coordinates** to edit **Left (px)**, **Top (px)**,
 **Crop width (px)**, and **Crop height (px)** with the Spectrum controls.
 Click **Save image settings** to update that block's **Smart Crops** JSON with
@@ -82,14 +82,19 @@ after the refresh still fail EW's exact-content guard.
 **Choose another asset** returns to the asset picker.
 **Back to image settings** reloads saved settings, discarding unsaved edits.
 
-Use **+** at the right of **Smart Crop** to add a block-local crop. Enter a
-unique name and positive whole-pixel target width and height, then click
+Use **+** at the right of **Crop** to add a block-local crop. Enter a
+unique name and choose its shape or custom whole-pixel target dimensions, then click
 **Add crop**. The target ratio determines responsive crop selection. The new
-crop starts with the selected rectangle, or the full original image if no
-delivered crops exist. Adjust it with the existing rectangle/coordinate tools
+crop fits the chosen shape around the selected rectangle, or the full original
+image if no delivered crops exist. Adjust it with the existing rectangle/coordinate tools
 and click **Save image settings**. **Cancel** discards only the pending addition.
 Finish or cancel the addition before saving or switching crops. New crops
 never modify asset metadata.
+
+The selector identifies delivered **Smart Crop** and block-local **Custom**
+entries. Only custom entries expose **Edit shape**, which reopens the shape form
+without changing the crop name. **Apply shape** updates just that custom entry;
+**Cancel** retains its previous shape and framing.
 
 An edited entry keeps its existing name, target dimensions, and aspect ratio,
 and adds an optional rectangle:
@@ -111,7 +116,8 @@ and adds an optional rectangle:
 }
 ```
 
-Editing is freeform unless aspect-ratio locking is enabled. Responsive crop selection
+Reframing always preserves the selected rectangle's proportions. Existing saved
+rectangles are retained rather than reshaped on load. Responsive crop selection
 still uses each entry's target aspect ratio, not the edited rectangle's ratio.
 Coordinates must be finite integers. Rectangles must have positive dimensions
 and remain within the original image bounds. The saved source dimensions allow
@@ -123,7 +129,7 @@ Smart Crop delivery. Other entries and unrelated URL modifiers are preserved.
 Overrides belong only to this block; the asset's delivered Smart Crops are not
 modified. Existing entries without `crop` retain their previous behavior.
 **Restore original Smart Crop** removes the override and restores the delivered
-target dimensions, proportions and unlocked state when saved.
+target dimensions and proportions when saved.
 Metadata failures are shown explicitly and do not erase saved overrides.
 If the preview cannot load but metadata succeeds, coordinate editing remains
 available. Existing rectangles whose source dimensions no longer match the
@@ -137,19 +143,20 @@ The image editor has **Transform** and **Adjust** tabs. Switching tabs retains
 both drafts, and **Save image settings** saves them together with the same guarded
 replacement used for crops.
 
-The named **Smart Crop** selector stays above a single image area. **Edit crop**
+The single **Crop** selector stays above a single image area. **Edit crop**
 shows the original image with its editable rectangle; **Preview result** replaces
 it with the delivered image. Preview screen sizes only simulate responsive
 selection and identify which crop is displayed; they never change the crop being
-edited. Crop shape controls affect only the selected entry. The separate
+edited. Shape choices appear only when adding or editing a custom crop. The separate
 **Display settings - all crops** group affects every responsive rendition.
 
 **Transform** includes natural proportions, fill-frame and show-entire-image fit
 modes, clockwise rotation in 90-degree steps, and horizontal/vertical flipping.
-Select a crop aspect ratio to lock its proportions. Width/height edits and corner
-resizing then change both dimensions together, rounded to whole pixels and bounded
-by the source. The lock is stored as optional `lockAspectRatio: true` on that crop.
-Turning the lock off restores freeform editing. Zoom changes the selected crop's
+Width/height edits and corner resizing change both dimensions together, rounded
+to whole pixels and bounded by the source. New or reshaped custom crops store
+`lockAspectRatio: true`; older saved crop metadata remains compatible.
+There is no second shape selector or lock switch outside the custom crop form.
+Zoom changes the selected crop's
 rectangle around its center; it does not use a server-side scale command.
 Zoom is relative to the current crop and returns to 1 after manual coordinate
 edits or reopening; the resulting crop rectangle remains saved. Click

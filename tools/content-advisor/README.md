@@ -123,22 +123,24 @@ See [DM Image](../../blocks/dm-image/README.md#responsive-selection) for details
 With CCA open, click a DM Image in Layout to select the block and open its editor.
 The Layout crop editor reads the asset's public OpenAPI `/metadata` endpoint.
 It combines the original image dimensions with the named crops' normalized
-positions and sizes. Choose **Smart Crop** and drag/resize its preview rectangle
+positions and sizes. Choose **Crop** and drag/resize its preview rectangle
 or open **Exact crop coordinates** to enter original-image pixels. Editing is
-freeform; the saved target aspect ratio still drives responsive selection.
+proportion-preserving; the saved target aspect ratio still drives responsive selection.
 
 Click **+** at the far right of the crop selector to add a custom crop. Provide
-a unique name and positive whole-pixel target width/height, then click **Add crop**.
-It starts with the selected rectangle, or the full image when no delivered crops
-exist. Adjust its rectangle with the same tools and save the block normally.
+a unique name and a shape or custom positive whole-pixel target dimensions, then
+click **Add crop**. It fits that shape to the selected rectangle, or the full image
+when no delivered crops exist. Adjust its framing and save the block normally.
 The addition form must be completed or cancelled before saving or changing crops.
 New crops are stored only in this block's JSON, not in asset metadata.
+**Edit shape** is available only for custom entries and keeps their name fixed.
+Apply the shape or cancel without changing the existing draft.
 
 Saving adds a validated `crop` rectangle to the corresponding **Smart Crops**
 entry, including `x`, `y`, `width`, `height`, `sourceWidth`, and `sourceHeight`.
 Use **Save image settings**, then wait for autosave. **Restore original Smart Crop**
 removes the selected override and restores its delivered target dimensions,
-proportions and unlocked state when saved.
+proportions when saved.
 The image URL and other crop entries remain associated with the same block.
 Reverting an edited crop restores its delivered named Smart Crop.
 These are block-local overrides, not writes to asset metadata.
@@ -165,15 +167,16 @@ so repeat normalization preserves them. Other blocks keep their existing behavio
 ### Transform and adjust an image
 
 Selecting DM Image opens **Transform** and **Adjust** tabs. Transform retains the
-crop editor and adds aspect-ratio locking, crop-based zoom, click-to-center
+crop editor and adds proportion-preserving reframing, crop-based zoom, click-to-center
 framing, frame fit and flip/rotation controls. Adjust provides brightness,
 contrast, saturation, black-and-white, blur, opacity and optional tint.
 Changes remain drafts across tabs. One image area switches between **Edit crop**
 and **Preview result**, never showing both images together. The named crop selector
 stays above it. Preview screen sizes only simulate responsive selection; they
 identify the displayed crop without changing which crop is being edited.
-**Crop shape - selected crop only** and **Display settings - all crops** separate
-per-crop edits from global fit/orientation controls.
+**Reframe crop** and **Display settings - all crops** separate per-crop edits
+from global fit/orientation controls. Shape choices live only in the custom
+crop create/edit form, not in a second selector competing with **Crop**.
 
 **Save image settings** atomically saves Smart Crops and an allowlisted
 **Image Config** JSON row. Configuration applies to all responsive sources.

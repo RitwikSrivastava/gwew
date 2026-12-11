@@ -159,8 +159,8 @@ export default function mountImageSettings(section, onChange) {
       const crop = ratio ? closestSmartCrop(entries, ratio)
         : entries.find((entry) => entry.name === selected);
       previewContext.textContent = crop
-        ? `Preview uses Smart Crop "${crop.name}". You are editing "${selected}".`
-        : 'Preview uses the original image without a Smart Crop.';
+        ? `Preview uses crop "${crop.name}". You are editing "${selected}".`
+        : 'Preview uses the original image without a crop.';
       const config = imageHasPreset(source) ? null : read();
       const url = imageRenditionUrl(
         source,

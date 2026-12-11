@@ -47,7 +47,11 @@ Colors accept hex, named colors, `rgb()`/`rgba()`, or `hsl()`/`hsla()`.
 Sizes accept positive `px`, `em`, `rem`, or `%` values; the corner radius also
 accepts zero. Ratios use positive numbers, for example `16/9`.
 Blank fields omit the override and retain the viewer's own defaults.
-Overrides apply only to that video's `.video-js` element, not other blocks.
+Overrides use a block-owned stylesheet targeting `.video-js` beneath a unique
+class on that video's container, not other blocks. Appearance applies as soon as
+the viewer creates its elements, without waiting for initialization or modifying
+the viewer's inline styles. The stylesheet stays outside the container because
+the viewer clears the container during setup, and is removed with the block.
 Arbitrary CSS, URLs, and custom property names are not accepted.
 The retired `isLetterBoxed` setting is ignored when reading older blocks and
 removed on the next CCA save; the viewer's default behavior applies.

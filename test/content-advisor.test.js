@@ -507,7 +507,7 @@ try {
       const video = document.createElement('video');
       video.className = 'video-js';
       video.controls = this.options.params.controls;
-      document.getElementById(this.options.containerId).append(video);
+      document.getElementById(this.options.containerId).replaceChildren(video);
       if (pauseInit) await new Promise((resolve) => { finishInit = resolve; });
       return {
         player: { controls(value) { video.controls = value; } },
@@ -533,6 +533,9 @@ try {
     }), 'text/html').body.firstElementChild;
     fixture.append(secondVideoBlock);
     await Promise.all([decorateVideo(firstVideoBlock), decorateVideo(secondVideoBlock)]);
+    const viewerStyles = document.createElement('style');
+    viewerStyles.textContent = '.video-js { --dm-accent-color: #fff; --dm-control-bar-scale: 1em; }';
+    fixture.append(viewerStyles);
     const containers = [...fixture.querySelectorAll('.dm-video-player')];
     assert(
       !fixture.querySelector('iframe') && fixture.querySelectorAll('video').length === 2
@@ -556,11 +559,18 @@ try {
       'Controls initialize before the hosted viewer accesses them, then the saved visibility applies independently to each player',
     );
     assert(
-      containers[0].querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#ff6600'
-      && containers[1].querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#00ff00'
-      && !containers[1].querySelector('.video-js').style.getPropertyValue('--dm-control-bar-scale')
-      && containers[0].querySelector('.video-js').style.getPropertyValue('--dm-big-play-aspect-ratio') === '16/9',
+      getComputedStyle(containers[0].querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#ff6600'
+      && getComputedStyle(containers[1].querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#00ff00'
+      && getComputedStyle(containers[1].querySelector('.video-js')).getPropertyValue('--dm-control-bar-scale').trim() === '1em'
+      && getComputedStyle(containers[0].querySelector('.video-js')).getPropertyValue('--dm-big-play-aspect-ratio').trim() === '16/9',
       'Saved theme overrides reach the actual player and remain isolated between concurrent videos',
+    );
+    const laterPlayerElement = document.createElement('div');
+    laterPlayerElement.className = 'video-js';
+    containers[0].append(laterPlayerElement);
+    assert(
+      getComputedStyle(laterPlayerElement).getPropertyValue('--dm-accent-color').trim() === '#ff6600',
+      'Instance-scoped styles also apply to viewer elements created after initialization',
     );
     fixture.replaceChildren();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -575,7 +585,7 @@ try {
     await detachedVideo.querySelector('.dm-video-player').ready;
     assert(
       detachedVideo.querySelector('video') && !detachedVideo.querySelector('video').controls
-      && detachedVideo.querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#ff6600',
+      && getComputedStyle(detachedVideo.querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#ff6600',
       'Mounting an EW-decorated replacement initializes the viewer with its saved configuration',
     );
     fixture.replaceChildren();
@@ -600,6 +610,10 @@ try {
     fixture.innerHTML = videoHtml;
     const lateInitialization = decorateVideo(fixture.firstElementChild);
     await new Promise((resolve) => { setTimeout(resolve, 0); });
+    assert(
+      getComputedStyle(fixture.querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#ff6600',
+      'Appearance applies while viewer initialization is still pending',
+    );
     const disposedBeforeRemoval = disposedPlayers;
     fixture.replaceChildren();
     finishInit();

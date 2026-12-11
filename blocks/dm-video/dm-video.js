@@ -45,7 +45,8 @@ export default async function decorate(block) {
   const params = videoViewerParams(url.href, config);
   const container = document.createElement('dm-video-player');
   container.id = `dm-video-${crypto.randomUUID()}`;
-  container.className = 'dm-video-player';
+  const themeClass = `${container.id}-theme`;
+  container.className = `dm-video-player ${themeClass}`;
   container.setAttribute('role', 'group');
   const title = link.title?.trim();
   container.setAttribute('aria-label', title && title !== link.href ? title : 'Video player');
@@ -64,11 +65,6 @@ export default async function decorate(block) {
         return;
       }
       if (!config.controls) player.player.controls(false);
-      container.querySelectorAll('.video-js').forEach((element) => {
-        Object.entries(config.styles).forEach(([name, value]) => {
-          element.style.setProperty(name, value);
-        });
-      });
       const observer = new MutationObserver(() => {
         if (!container.isConnected) {
           observer.disconnect();
@@ -85,5 +81,11 @@ export default async function decorate(block) {
   };
   // EW decorates replacement blocks detached, then mounts them after decoration resolves.
   block.replaceChildren(container);
+  const declarations = Object.entries(config.styles).map(([name, value]) => `${name}: ${value};`);
+  if (declarations.length) {
+    const stylesheet = document.createElement('style');
+    stylesheet.textContent = `.dm-video-player.${themeClass} .video-js { ${declarations.join(' ')} }`;
+    block.append(stylesheet);
+  }
   await container.ready;
 }

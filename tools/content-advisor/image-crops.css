@@ -133,8 +133,14 @@
   margin: 12px 0;
 }
 
-.image-crop-editor .image-settings-field > sp-button {
-  justify-self: end;
+.image-crop-editor .image-settings-slider-field {
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.image-crop-editor .image-settings-slider-field > sp-slider {
+  margin: 0;
 }
 
 .image-crop-editor .image-settings-tint {

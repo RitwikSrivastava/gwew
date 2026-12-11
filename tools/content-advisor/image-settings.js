@@ -52,7 +52,7 @@ export default function mountImageSettings(section, onChange) {
   select('flip', 'Flip', [['none', 'None'], ['h', 'Horizontal'], ['v', 'Vertical'], ['hv', 'Both']]);
   panels.transform.append(node('p', 'Fit and orientation apply after the selected crop.'));
   Object.entries(imageAdjustments).forEach(([name, definition]) => {
-    const field = node('div', '', { class: 'image-settings-field' });
+    const field = node('div', '', { class: 'image-settings-field image-settings-slider-field' });
     const slider = node('sp-slider', '', { name, 'data-image-setting': name });
     slider.label = definition.label;
     slider.min = definition.min;

@@ -13,6 +13,8 @@ const modules = [
   'menu/sp-menu-item.js',
   'number-field/sp-number-field.js',
   'picker/sync/sp-picker.js',
+  'slider/sync/sp-slider.js',
+  'swatch/sp-swatch.js',
   'switch/sp-switch.js',
   'textfield/sp-textfield.js',
   'theme/sp-theme.js',

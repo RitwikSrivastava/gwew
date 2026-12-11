@@ -29,6 +29,8 @@
     "@spectrum-web-components/menu": "1.12.6",
     "@spectrum-web-components/number-field": "1.12.6",
     "@spectrum-web-components/picker": "1.12.6",
+    "@spectrum-web-components/slider": "1.12.6",
+    "@spectrum-web-components/swatch": "1.12.6",
     "@spectrum-web-components/switch": "1.12.6",
     "@spectrum-web-components/textfield": "1.12.6",
     "@spectrum-web-components/theme": "1.12.6",

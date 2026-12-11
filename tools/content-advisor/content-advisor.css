@@ -116,3 +116,23 @@
   width: 100%;
   min-width: 0;
 }
+
+.content-advisor #video-configurator .video-color-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.content-advisor #video-configurator .video-color-field sp-textfield {
+  flex: 1;
+}
+
+.content-advisor #video-configurator sp-swatch {
+  flex: none;
+}
+
+.content-advisor #video-configurator sp-slider {
+  width: 100%;
+  min-width: 0;
+}

@@ -114,6 +114,65 @@ function selectField(parent, name, title, options, value) {
   return select;
 }
 
+function colorSwatch(input, definition) {
+  const row = document.createElement('div');
+  row.className = 'video-color-field';
+  const swatch = document.createElement('sp-swatch');
+  swatch.setAttribute('aria-hidden', 'true');
+  swatch.inert = true;
+  input.before(row);
+  row.append(input, swatch);
+  const sync = () => {
+    const color = input.value.trim() || definition.placeholder;
+    try {
+      validateVideoConfig({ styles: { [input.name]: color } });
+      swatch.color = color;
+      swatch.nothing = false;
+      input.invalid = false;
+    } catch {
+      swatch.nothing = true;
+      input.invalid = true;
+    }
+  };
+  input.addEventListener('input', sync);
+  sync();
+  return sync;
+}
+
+function sizeSlider(input, definition) {
+  const slider = document.createElement('sp-slider');
+  slider.dataset.style = input.name;
+  slider.variant = 'filled';
+  slider.labelVisibility = 'value';
+  input.before(slider);
+  let unit = 'em';
+  const sync = () => {
+    const match = (input.value.trim() || definition.placeholder)
+      .match(/^(\d+(?:\.\d+)?|\.\d+)(px|em|rem|%)$/);
+    slider.disabled = !match || Number(match[1]) <= 0;
+    if (slider.disabled) return;
+    const value = Number(match[1]);
+    [, , unit] = match;
+    const [min, max, step] = {
+      em: [0.5, 3, 0.05], rem: [0.5, 3, 0.05], px: [8, 48, 1], '%': [50, 300, 5],
+    }[unit];
+    slider.min = Math.min(min, value);
+    slider.max = Math.max(max, value);
+    slider.step = step;
+    slider.label = `${definition.label} (${unit})`;
+    slider.value = value;
+  };
+  const updateValue = () => {
+    input.value = `${Number(slider.value.toFixed(2))}${unit}`;
+    input.invalid = false;
+  };
+  slider.addEventListener('input', updateValue);
+  slider.addEventListener('change', updateValue);
+  input.addEventListener('input', sync);
+  sync();
+  return sync;
+}
+
 export default function mountVideoConfigurator(root) {
   const container = root.querySelector('#video-configurator');
   if (!container) return null;
@@ -148,10 +207,13 @@ export default function mountVideoConfigurator(root) {
   stylesHint.textContent = 'Leave blank for viewer defaults. Colors accept hex, names, rgb(), or hsl(). Sizes accept px, em, rem, or %. Aspect ratio uses width/height.';
   styles.append(stylesLegend, stylesHint);
   form.append(styles);
+  const stylePreviews = [];
   const styleInputs = Object.entries(videoStyleFields).map(([name, definition]) => {
     const input = field(styles, name, definition.label);
     input.placeholder = definition.placeholder;
     input.maxlength = 100;
+    if (definition.type === 'color') stylePreviews.push(colorSwatch(input, definition));
+    if (definition.type === 'length') stylePreviews.push(sizeSlider(input, definition));
     return input;
   });
   const transition = document.createElement('fieldset');
@@ -205,6 +267,7 @@ export default function mountVideoConfigurator(root) {
       const config = validateVideoConfig(value);
       Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
       styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
+      stylePreviews.forEach((sync) => sync());
       const [effect, hideDelay, animationDuration] = config.transition.split(',');
       control('effect').value = effect;
       delay.value = Number(hideDelay);

@@ -183,6 +183,9 @@ viewer parameters, custom delivery domains, and Scene7 videos are not included.
 colors, control-bar/play-button sizes, play-button shape, and accessible slider
 color. Leave a field blank to use the viewer default. Overrides are saved under
 `styles` in the same JSON and scoped to the individual video.
+Color fields include live Spectrum swatches, including alpha transparency.
+Control-bar and play-button sizes have horizontal Spectrum sliders; their CSS
+fields remain available for exact values and `em`, `rem`, `px`, or `%` units.
 See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.
 
 ## Local checks and limits

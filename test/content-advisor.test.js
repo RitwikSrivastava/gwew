@@ -629,6 +629,20 @@ try {
   const accentInput = accentControl.shadowRoot.querySelector('input');
   accentInput.value = '#123456';
   accentInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  assert(
+    accentControl.closest('.video-color-field').querySelector('sp-swatch').color === '#123456',
+    'Color input changes update the Spectrum swatch',
+  );
+  const controlSizeSlider = fixture.querySelector('sp-slider[data-style="--dm-control-bar-scale"]');
+  const playSizeSlider = fixture.querySelector('sp-slider[data-style="--dm-big-play-scale"]');
+  const changeSlider = async (slider, value) => {
+    await slider.updateComplete;
+    const range = slider.shadowRoot.querySelector('input[type="range"]');
+    range.value = value;
+    range.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+  };
+  await changeSlider(controlSizeSlider, '1.5');
+  await changeSlider(playSizeSlider, '2');
   fixture.querySelector('[name="--dm-big-play-border-radius"]').value = '50%';
   fixture.querySelector('[name="effect"]').value = 'slide';
   fixture.querySelector('[data-action="add-caption"]').click();
@@ -640,6 +654,8 @@ try {
   assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
     && readVideoConfig(insertedVideo).styles['--dm-accent-color'] === '#123456'
     && readVideoConfig(insertedVideo).styles['--dm-big-play-border-radius'] === '50%'
+    && readVideoConfig(insertedVideo).styles['--dm-control-bar-scale'] === '1.5em'
+    && readVideoConfig(insertedVideo).styles['--dm-big-play-scale'] === '2em'
     && !('--dm-icon-color' in readVideoConfig(insertedVideo).styles)
     && readVideoConfig(insertedVideo).captions[0].language === 'en'
     && insertedVideo.querySelector('a').href === videoHref, 'New video insertion saves /play and UI-configured JSON together');
@@ -648,7 +664,14 @@ try {
   videoPanel.handleAssetSelection([videoAsset]);
   assert(fixture.querySelector('[name="loop"]').checked
     && fixture.querySelector('[name="--dm-accent-color"]').value === '#ff6600'
+    && controlSizeSlider.value === 1.2 && playSizeSlider.value === 1.5
     && fixture.querySelector('[name="src"]').value === viewerConfig.captions[0].src, 'Reselecting the existing asset restores its saved configuration');
+  const exactSize = fixture.querySelector('[name="--dm-control-bar-scale"]');
+  exactSize.value = '24px';
+  exactSize.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  controlSizeSlider.value = 25;
+  controlSizeSlider.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  assert(exactSize.value === '25px', 'Size sliders retain authored CSS units instead of silently converting them');
   fixture.querySelector('[name="loop"]').checked = false;
   fixture.querySelector('[name="--dm-accent-color"]').value = '';
   await videoPanel.handleSelection([videoAsset]);

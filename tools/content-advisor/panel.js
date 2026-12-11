@@ -1,10 +1,15 @@
 import { imageHtml, selectedDeliveryUrl } from './selection.js';
-import { discoverSmartCrops, selectedDmImage, withCropMetadata } from './smart-crops.js';
+import {
+  cropAssetUrl, discoverSmartCrops, selectedDmImage, withCropMetadata,
+} from './smart-crops.js';
+import mountImageCropEditor from './image-crops.js';
+import { readSmartCrops } from '../../scripts/smart-crops.js';
 import mountVideoConfigurator, { isVideoAsset, selectedDmVideo, videoBlockHtml } from './video.js';
 import { readVideoConfig, videoDeliveryUrl } from '../../scripts/video-config.js';
 
 export default function mountPanel({
   actions, resolveSelection, insertAsLink = false, root = document, fetchCrops = fetch,
+  fetchMetadata = fetch,
 }) {
   const status = root.querySelector('#status');
   const select = root.querySelector('#select');
@@ -12,6 +17,7 @@ export default function mountPanel({
   const chooseAsset = root.querySelector('#choose-asset');
   const configurator = root.querySelector('#video-configurator');
   const videoConfigurator = mountVideoConfigurator(root);
+  let imageEditor;
   let editable;
   let liveDocument;
   let busy = false;
@@ -20,17 +26,28 @@ export default function mountPanel({
   let destinationKey;
   let videoDestination;
   let editingVideo = false;
-  const showVideoEditor = (visible) => {
-    editingVideo = visible;
-    if (selector) selector.hidden = visible;
-    configurator?.classList.toggle('editing', visible);
-    videoConfigurator?.show(visible);
-    select.textContent = visible ? 'Update video' : 'Select';
+  let editingImage = false;
+  let imageDestinationKey;
+  let imageDestination;
+  const imageHref = (block) => block?.querySelector('img[src]')?.getAttribute('src')
+    || block?.querySelector('a[href]')?.getAttribute('href');
+  const showEditor = (mode) => {
+    editingVideo = mode === 'video';
+    editingImage = mode === 'image';
+    if (selector) selector.hidden = editingVideo || editingImage;
+    configurator?.classList.toggle('editing', editingVideo);
+    videoConfigurator?.show(editingVideo);
+    imageEditor?.show(editingImage);
+    select.textContent = 'Select';
+    if (editingVideo) select.textContent = 'Update video';
+    else if (editingImage) select.textContent = 'Save image crops';
     if (chooseAsset) {
-      chooseAsset.hidden = !videoDestination;
-      chooseAsset.textContent = visible ? 'Choose another asset' : 'Back to video settings';
+      chooseAsset.hidden = !videoDestination && !imageDestination;
+      chooseAsset.textContent = imageDestination ? 'Back to image crops' : 'Back to video settings';
+      if (editingVideo || editingImage) chooseAsset.textContent = 'Choose another asset';
     }
   };
+  const showVideoEditor = (visible) => showEditor(visible ? 'video' : null);
   const loadVideoDestination = () => {
     const block = selectedDmVideo(liveDocument);
     const key = block ? `${liveDocument.selection.blockIndex}:${block.outerHTML}` : undefined;
@@ -47,6 +64,24 @@ export default function mountPanel({
     videoConfigurator.reset(readVideoConfig(block));
     videoDestination = { href, alt: link.title || '', isVideo: true };
     showVideoEditor(true);
+  };
+  const loadImageDestination = () => {
+    if (!imageEditor) return;
+    const block = selectedDmImage(liveDocument);
+    const key = block ? `${liveDocument.selection.blockIndex}:${block.outerHTML}` : undefined;
+    if (key === imageDestinationKey) return;
+    imageDestinationKey = key;
+    imageDestination = undefined;
+    imageEditor.clear();
+    if (!block) {
+      if (editingImage) showEditor(null);
+      return;
+    }
+    showEditor(null);
+    selectedAssets = [];
+    imageDestination = { href: imageHref(block), crops: readSmartCrops(block.cloneNode(true)) };
+    showEditor('image');
+    imageEditor.load(imageDestination.href, imageDestination.crops);
   };
   const prepareVideo = (asset) => {
     const video = isVideoAsset(asset);
@@ -67,12 +102,16 @@ export default function mountPanel({
     }
   };
   const updateSelect = () => {
-    select.disabled = busy || !editable || (!editingVideo && selectedAssets.length !== 1);
+    select.disabled = busy || !editable || (editingImage ? !imageEditor?.ready
+      : !editingVideo && selectedAssets.length !== 1);
     if (chooseAsset) chooseAsset.disabled = busy;
   };
+  imageEditor = selector && chooseAsset ? mountImageCropEditor(root, {
+    fetchMetadata, onChange: updateSelect,
+  }) : null;
   const panel = {
     handleAssetSelection(assets) {
-      if (editingVideo) return;
+      if (editingVideo || editingImage) return;
       selectedAssets = Array.isArray(assets) ? assets : [];
       try {
         prepareVideo(selectedAssets.length === 1 ? selectedAssets[0] : null);
@@ -86,6 +125,26 @@ export default function mountPanel({
       if (busy) return;
       try {
         if (!editable) throw new Error('Open an editable EW document before inserting an asset.');
+        if (editingImage) {
+          const snapshot = liveDocument;
+          const block = selectedDmImage(snapshot);
+          if (!block || imageHref(block) !== imageDestination?.href) {
+            throw new Error('The selected image changed. Select the destination again and retry.');
+          }
+          const replacement = withCropMetadata(block, null, imageEditor.read());
+          busy = true;
+          updateSelect();
+          const response = await actions.sendHTML(replacement, {
+            replace: true,
+            expected: { html: snapshot.html, blockIndex: snapshot.selection.blockIndex },
+          });
+          if (!response?.ok) {
+            throw new Error(`EW could not confirm the image crop update: ${response?.message || response?.error || 'replacement failed'}. Saved crops have not changed.`);
+          }
+          status.setAttribute('role', 'status');
+          status.textContent = 'DM Image crops updated for this block only. Wait for EW autosave before publishing.';
+          return;
+        }
         if (!editingVideo && (!Array.isArray(assets) || assets.length !== 1)) {
           throw new Error('Select one approved image or video in Content Advisor.');
         }
@@ -138,6 +197,25 @@ export default function mountPanel({
             || liveDocument.selection?.blockIndex !== snapshot.selection.blockIndex) {
             throw new Error('The document or selected block changed. Select the destination again and retry.');
           }
+          let sameAsset = false;
+          try {
+            const previous = cropAssetUrl(imageHref(block));
+            const next = cropAssetUrl(href);
+            sameAsset = previous.origin === next.origin
+              && previous.pathname.split('/as/')[0] === next.pathname.split('/as/')[0];
+          } catch {
+            // Scene7 rendition selection retains its existing named-crop behavior.
+          }
+          if (sameAsset) {
+            const saved = readSmartCrops(block.cloneNode(true));
+            crops.forEach((crop) => {
+              const custom = saved.find((item) => item.name === crop.name)?.crop;
+              if (custom) crop.crop = custom;
+            });
+            saved.forEach((crop) => {
+              if (crop.crop && !crops.some((item) => item.name === crop.name)) crops.push(crop);
+            });
+          }
           const replacement = withCropMetadata(block, html, crops);
           const response = await actions.sendHTML(replacement, {
             replace: true,
@@ -167,6 +245,7 @@ export default function mountPanel({
     liveDocument = snapshot;
     try {
       loadVideoDestination();
+      loadImageDestination();
     } catch (error) {
       status.setAttribute('role', 'alert');
       status.textContent = error.message;
@@ -175,6 +254,19 @@ export default function mountPanel({
   });
   chooseAsset?.addEventListener('click', () => {
     try {
+      if (imageDestination) {
+        selectedAssets = [];
+        videoKey = undefined;
+        if (editingImage) {
+          imageEditor.clear();
+          showEditor(null);
+        } else {
+          showEditor('image');
+          imageEditor.load(imageDestination.href, imageDestination.crops);
+        }
+        updateSelect();
+        return;
+      }
       if (!editingVideo) {
         videoConfigurator.reset(readVideoConfig(selectedDmVideo(liveDocument)));
       }

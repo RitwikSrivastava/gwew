@@ -1,4 +1,63 @@
-import { validateSmartCrops } from '../../scripts/smart-crops.js';
+import { validateCropRectangle, validateSmartCrops } from '../../scripts/smart-crops.js';
+
+export function cropAssetUrl(href) {
+  const url = new URL(href);
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash
+    || !/^\/adobe\/assets\/urn:aaid:aem:[^/]+\/as\/[^/]+$/.test(url.pathname)) {
+    throw new Error('Editing Smart Crops requires an HTTPS OpenAPI asset delivery URL.');
+  }
+  return url;
+}
+
+function metadataNumber(value) {
+  return typeof value === 'number' || (typeof value === 'string' && value.trim())
+    ? Number(value) : NaN;
+}
+
+export async function discoverCropRectangles(href, fetchMetadata = fetch) {
+  const url = cropAssetUrl(href);
+  url.pathname = `${url.pathname.slice(0, url.pathname.lastIndexOf('/as/'))}/metadata`;
+  url.search = '';
+  const response = await fetchMetadata(url.href, {
+    credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('Image crop metadata is unavailable. Saved crops have not changed.');
+  const data = await response.json();
+  const sourceWidth = metadataNumber(data.assetMetadata?.['tiff:ImageWidth']);
+  const sourceHeight = metadataNumber(data.assetMetadata?.['tiff:ImageLength']);
+  const entries = data.repositoryMetadata?.smartcrops;
+  if (!Number.isSafeInteger(sourceWidth) || sourceWidth <= 0
+    || !Number.isSafeInteger(sourceHeight) || sourceHeight <= 0
+    || !entries || typeof entries !== 'object' || Array.isArray(entries)) {
+    throw new Error('Image crop metadata is invalid. Saved crops have not changed.');
+  }
+  const crops = validateSmartCrops(Object.entries(entries).map(([name, value]) => {
+    const numbers = ['left', 'top', 'normalizedWidth', 'normalizedHeight']
+      .map((key) => metadataNumber(value?.[key]));
+    const [left, top, width, height] = numbers;
+    if (numbers.some((number) => !Number.isFinite(number))
+      || left < 0 || top < 0 || width <= 0 || height <= 0
+      || left + width > 1 + Number.EPSILON || top + height > 1 + Number.EPSILON) {
+      throw new Error('Delivered crop coordinates are invalid. Saved crops have not changed.');
+    }
+    const x = Math.round(left * sourceWidth);
+    const y = Math.round(top * sourceHeight);
+    return {
+      name,
+      width: metadataNumber(value.width),
+      height: metadataNumber(value.height),
+      crop: validateCropRectangle({
+        x,
+        y,
+        width: Math.round(Math.min(1, left + width) * sourceWidth) - x,
+        height: Math.round(Math.min(1, top + height) * sourceHeight) - y,
+        sourceWidth,
+        sourceHeight,
+      }),
+    };
+  }));
+  return { sourceWidth, sourceHeight, crops };
+}
 
 export async function discoverSmartCrops(href, fetchCrops = fetch) {
   const url = new URL(href);
@@ -45,7 +104,7 @@ export function withCropMetadata(block, html, crops) {
     [, imageCell] = cells;
   }
   if (!imageCell) throw new Error('DM Image needs a single image cell or a labeled Image row.');
-  imageCell.innerHTML = html;
+  if (html !== null) imageCell.innerHTML = html;
   const row = metadataRows[0] || document.createElement('div');
   const label = document.createElement('div');
   label.textContent = 'Smart Crops';

@@ -815,6 +815,22 @@ try {
   assert(storedBlock && readSmartCrops(storedBlock)[1].aspectRatio.width === 4, 'Crop metadata survives official EW save/load serialization');
   assert(storedBlock.querySelector('a').getAttribute('href') === crop, 'Image URL stays associated with its crop list after serialization');
   cropDoc.destroy();
+  const manualCropDoc = new Y.Doc();
+  const manualCropHtml = withCropMetadata(selectedDmImage(snapshot), html, [{
+    ...crops[0],
+    crop: {
+      x: 100, y: 50, width: 300, height: 300, sourceWidth: 741, sourceHeight: 414,
+    },
+  }]);
+  aem2doc(`<body><main><div>${manualCropHtml}</div></main></body>`, manualCropDoc);
+  const manualCropBlock = new DOMParser().parseFromString(doc2aem(manualCropDoc), 'text/html').querySelector('.dm-image');
+  const storedRectangle = readSmartCrops(manualCropBlock)[0].crop;
+  assert(
+    storedRectangle.x === 100 && storedRectangle.y === 50
+    && storedRectangle.width === 300 && storedRectangle.sourceWidth === 741,
+    'Edited crop coordinates and source dimensions survive the official EW/DA serialization roundtrip',
+  );
+  manualCropDoc.destroy();
   const cropLinkDoc = new Y.Doc();
   const linkMetadataHtml = withCropMetadata(selectedDmImage(snapshot), linkHtml, crops);
   aem2doc(`<body><main><div>${linkMetadataHtml}</div></main></body>`, cropLinkDoc);
@@ -983,6 +999,11 @@ try {
     action: 'liveDocument', ...snapshot,
   });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
+  childDoc.querySelector('#choose-asset').click();
+  props.handleAssetSelection([{
+    ...asset,
+    selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Tall', modifiers: ['width=450'] }],
+  }]);
   childDoc.querySelector('#select').click();
   await new Promise((resolve, reject) => {
     const deadline = Date.now() + 5000;

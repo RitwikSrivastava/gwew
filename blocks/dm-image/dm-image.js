@@ -26,13 +26,20 @@ function renditionUrl(href, width, scene7, crop) {
   // Change only rendition/width commands; preserve other raw modifiers and presets.
   const params = (url.search ? url.search.slice(1).split('&') : []).filter((part) => {
     const key = new URLSearchParams(part).keys().next().value;
-    return key !== widthKey && (!crop || scene7 || key !== 'smartcrop');
+    return key !== widthKey && (!crop || scene7 || (key !== 'smartcrop'
+      && (!crop.crop || key !== 'crop')));
   });
   if (crop) {
     if (scene7) url.pathname = `${url.pathname.replace(/:[^/]*$/, '')}:${encodeURIComponent(crop.name)}`;
-    else params.push(`smartcrop=${encodeURIComponent(crop.name)}`);
+    else if (crop.crop) {
+      const {
+        x, y, width: cropWidth, height,
+      } = crop.crop;
+      params.push(`crop=${x},${y},${cropWidth},${height}`);
+    } else params.push(`smartcrop=${encodeURIComponent(crop.name)}`);
   }
-  params.push(`${widthKey}=${crop ? Math.max(1, Math.floor(Math.min(width, crop.width))) : width}`);
+  const cropWidth = !scene7 && crop?.crop ? Math.min(crop.width, crop.crop.width) : crop?.width;
+  params.push(`${widthKey}=${crop ? Math.max(1, Math.floor(Math.min(width, cropWidth))) : width}`);
   url.search = params.join('&');
   return url.href;
 }
@@ -76,7 +83,8 @@ export default function decorate(block) {
     picture = pictureFromLink(link);
   }
   const img = picture.querySelector('img');
-  if (!img || new URL(img.src).protocol !== 'https:') {
+  if (!img || new URL(img.src).protocol !== 'https:'
+    || new URL(img.src).username || new URL(img.src).password) {
     throw new Error('DM Image requires an HTTPS image delivery URL.');
   }
   block.replaceChildren(picture);

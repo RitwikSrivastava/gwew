@@ -32,8 +32,8 @@ description with accurate alt text for your chosen asset.
 Use any valid, browser-accessible HTTPS image delivery URL, including Dynamic
 Media OpenAPI or classic Scene7. The asset must be published and accessible to
 your site's visitors. Add resizing, format, or crop parameters supported by your
-delivery service directly to the URL. The block uses existing Smart Crops only;
-it does not create crops or change AEM assets.
+delivery service directly to the URL. The block can use existing Smart Crops
+or block-local crop overrides; it never changes the AEM asset.
 
 Only the first image is used. Keep the table to one image cell; this block
 does not render captions, CTAs, or multiple slides. Missing links and invalid or
@@ -62,6 +62,61 @@ pixel dimensions; `aspectRatio` is preserved when supplied, or derived from the
 dimensions for manually authored entries. Malformed metadata raises a decoration
 error rather than silently discarding it.
 
+### Edit Smart Crops in CCA
+
+With CCA open, select a DM Image block in EW Layout. The image crop editor loads
+the public OpenAPI asset `/metadata` endpoint, reads the original dimensions
+from `assetMetadata`, and converts the named `repositoryMetadata.smartcrops`
+rectangles from normalized coordinates to original-image pixels.
+
+Choose **Smart Crop** and move its rectangle by dragging it, or resize using
+its bottom-right corner. Alternatively edit **Left (px)**, **Top (px)**,
+**Crop width (px)**, and **Crop height (px)** with the Spectrum controls.
+Click **Save image crops** to update that block's **Smart Crops** JSON with
+EW's guarded replacement, then wait for autosave. Changes
+to the selected block, document, or edit access prevent stale saves.
+**Choose another asset** returns to the asset picker.
+**Back to image crops** reloads saved settings, discarding unsaved edits.
+
+An edited entry keeps its existing name, target dimensions, and aspect ratio,
+and adds an optional rectangle:
+
+```json
+{
+  "name": "Small",
+  "width": 400,
+  "height": 400,
+  "aspectRatio": { "width": 1, "height": 1 },
+  "crop": {
+    "x": 100,
+    "y": 50,
+    "width": 300,
+    "height": 300,
+    "sourceWidth": 741,
+    "sourceHeight": 414
+  }
+}
+```
+
+Editing is freeform, without an aspect-ratio lock. Responsive crop selection
+still uses each entry's target aspect ratio, not the edited rectangle's ratio.
+Coordinates must be finite integers. Rectangles must have positive dimensions
+and remain within the original image bounds. The saved source dimensions allow
+validation without fetching metadata on published pages.
+
+For an edited entry, OpenAPI delivery uses `crop=x,y,width,height` instead of
+`smartcrop=name`; reverting removes that entry's override and restores named
+Smart Crop delivery. Other entries and unrelated URL modifiers are preserved.
+Overrides belong only to this block; the asset's delivered Smart Crops are not
+modified. Existing entries without `crop` retain their previous behavior.
+**Revert to delivered crop** removes the override when saved.
+Metadata failures are shown explicitly and do not erase saved overrides.
+If the preview cannot load but metadata succeeds, coordinate editing remains
+available. Existing rectangles whose source dimensions no longer match the
+asset are rejected, not automatically remapped.
+The visual editor requires an OpenAPI asset with valid dimensions and crop
+metadata; Scene7 delivery remains supported but has no metadata crop editor.
+
 ### Responsive selection
 
 The block builds a native `<picture>` with these block-specific ratio targets:
@@ -82,6 +137,7 @@ crop's natural aspect ratio rather than being cropped again with CSS.
 For the sample asset, 1:1 selects Small (400x400), 4:3 selects Medium (700x525),
 and 16:9 selects Large (1260x720, 7:4 being the closest available ratio).
 Crop requests cap output width at the saved crop width to avoid upscaling.
+Custom rectangle requests also cap it at the rectangle's own pixel width.
 OpenAPI uses `smartcrop` and `width`; Scene7 uses the crop-name path suffix and
 `wid`. Crop names are URL-encoded. Other query modifiers retain their order,
 encoding and duplicates.
@@ -119,5 +175,6 @@ selected delivery URL, including its existing Smart Crop, preset, and modifiers.
 With `aem.assets.image.type = link`, EW displays and saves a plain delivery link;
 otherwise the wrapper inserts an editable image link. Shared site decoration
 converts it to a picture before blocks render; Cards does not apply the media-bus
-optimizer to DM images. The wrapper does not create crops or change AEM assets,
+optimizer to DM images. The wrapper saves crop overrides only in the block,
+not in the AEM asset,
 and no authoring controls or selector SDK are loaded by published pages.

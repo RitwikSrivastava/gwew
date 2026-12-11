@@ -1,3 +1,15 @@
+export function validateCropRectangle(rectangle) {
+  const keys = ['x', 'y', 'width', 'height', 'sourceWidth', 'sourceHeight'];
+  if (!rectangle || keys.some((key) => !Number.isSafeInteger(rectangle[key]))
+    || rectangle.x < 0 || rectangle.y < 0 || rectangle.width <= 0 || rectangle.height <= 0
+    || rectangle.sourceWidth <= 0 || rectangle.sourceHeight <= 0
+    || rectangle.x + rectangle.width > rectangle.sourceWidth
+    || rectangle.y + rectangle.height > rectangle.sourceHeight) {
+    throw new Error('Crop coordinates must be whole original-image pixels inside the image, with positive dimensions.');
+  }
+  return Object.fromEntries(keys.map((key) => [key, rectangle[key]]));
+}
+
 export function validateSmartCrops(items) {
   if (!Array.isArray(items)) throw new Error('Smart Crops must be an array.');
   const names = new Set();
@@ -13,7 +25,11 @@ export function validateSmartCrops(items) {
     }
     names.add(name);
     return {
-      name, width, height, aspectRatio: { width: aspectRatio.width, height: aspectRatio.height },
+      name,
+      width,
+      height,
+      aspectRatio: { width: aspectRatio.width, height: aspectRatio.height },
+      ...(item.crop === undefined ? {} : { crop: validateCropRectangle(item.crop) }),
     };
   });
 }

@@ -82,6 +82,10 @@ message is not a persistence confirmation.
 
 ### Save available Smart Crops in DM Image
 
+Selecting an existing **DM Image** in Layout now opens its crop editor directly
+while CCA is open. Use the footer's asset-picker action to choose a replacement
+asset and run the discovery flow below.
+
 Put the cursor inside an existing **DM Image** block before clicking Select.
 The wrapper fetches the asset's public OpenAPI `/smartCrops` endpoint without
 credentials and replaces that block's image and **Smart Crops** row together.
@@ -113,6 +117,30 @@ authoritative and receive width-only delivery even when crop metadata exists.
 Other modifiers remain intact. No delivery discovery runs on published pages.
 Crop names do not imply viewport names, and crop dimensions are not breakpoints.
 See [DM Image](../../blocks/dm-image/README.md#responsive-selection) for details.
+
+### Edit image crops
+
+The Layout crop editor reads the asset's public OpenAPI `/metadata` endpoint.
+It combines the original image dimensions with the named crops' normalized
+positions and sizes. Choose **Smart Crop** and drag/resize its preview rectangle
+or enter original-image pixel coordinates using Spectrum fields. Editing is
+freeform; the saved target aspect ratio still drives responsive selection.
+
+Saving adds a validated `crop` rectangle to the corresponding **Smart Crops**
+entry, including `x`, `y`, `width`, `height`, `sourceWidth`, and `sourceHeight`.
+Use **Save image crops**, then wait for autosave. **Revert to delivered crop**
+removes the selected override when saved.
+The image URL and other crop entries remain associated with the same block.
+Reverting an edited crop restores its delivered named Smart Crop.
+These are block-local overrides, not writes to asset metadata.
+
+DM Image's responsive ratio matching honors those overrides with
+`crop=x,y,width,height` URLs; unedited crops keep named delivery.
+Existing presets remain authoritative. Metadata load failures and invalid
+rectangles block saving rather than discarding existing crop configuration.
+Switching blocks during a metadata request cannot apply the previous image's
+response to the newly selected block. No editor or metadata requests run on
+published pages.
 
 `scripts/dm-images.js` converts editable image links and bare DM image URLs to
 pictures before block decoration. It preserves `data-image-*` instrumentation,

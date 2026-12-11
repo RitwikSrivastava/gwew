@@ -1,0 +1,244 @@
+import './vendor/spectrum.min.js';
+import { validateCropRectangle, validateSmartCrops } from '../../scripts/smart-crops.js';
+import { cropAssetUrl, discoverCropRectangles } from './smart-crops.js';
+
+function element(tag, text, attributes = {}) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+  return node;
+}
+
+export default function mountImageCropEditor(root, options = {}) {
+  const { fetchMetadata = fetch, onChange = () => {} } = options;
+  const owner = root.ownerDocument || root;
+  if (!owner.querySelector('link[data-image-crop-editor]')) {
+    const sheet = element('link', '', {
+      rel: 'stylesheet',
+      href: new URL('./image-crops.css', import.meta.url).href,
+      'data-image-crop-editor': '',
+    });
+    owner.head.append(sheet);
+  }
+  const section = element('section', '', { class: 'image-crop-editor', 'aria-label': 'Image Smart Crop editor' });
+  section.hidden = true;
+  const heading = element('h2', 'Image Smart Crops');
+  const help = element('p', 'Edits affect only this block, not the asset. Coordinates are whole pixels in the original image, measured from its top-left corner. Drag the rectangle to move it; drag its corner to resize. Use coordinate fields for keyboard editing.');
+  const status = element('p', '', { role: 'status' });
+  const pickerLabel = element('sp-field-label', 'Smart Crop', { for: 'image-crop-name' });
+  const picker = element('sp-picker', '', { id: 'image-crop-name', label: 'Smart Crop' });
+  const dimensions = element('p');
+  const stage = element('div', '', { class: 'image-crop-stage' });
+  const image = element('img', '', { alt: 'Original image for crop positioning', draggable: 'false' });
+  const rectangle = element('div', '', { class: 'image-crop-rectangle', 'aria-hidden': 'true' });
+  const handle = element('span', '', { class: 'image-crop-handle' });
+  rectangle.append(handle);
+  stage.append(image, rectangle);
+  const fields = element('div', '', { class: 'image-crop-fields' });
+  const controls = {};
+  [['x', 'Left (px)'], ['y', 'Top (px)'], ['width', 'Crop width (px)'], ['height', 'Crop height (px)']].forEach(([key, label]) => {
+    const wrapper = element('div');
+    const id = `image-crop-${key}`;
+    controls[key] = element('sp-number-field', '', {
+      id, name: key, min: key === 'x' || key === 'y' ? '0' : '1', step: '1', required: '',
+    });
+    wrapper.append(element('sp-field-label', label, { for: id }), controls[key]);
+    fields.append(wrapper);
+  });
+  const revert = element('sp-button', 'Revert to delivered crop', { variant: 'secondary' });
+  section.append(heading, help, status, pickerLabel, picker, dimensions, stage, fields, revert);
+  const footer = root.querySelector('footer');
+  if (footer) footer.before(section);
+  else (root.body || root).append(section);
+  let generation = 0;
+  let ready = false;
+  let crops = [];
+  let delivered = new Map();
+  let active = '';
+  let dirty = false;
+  let drag;
+  let sourceWidth;
+  let sourceHeight;
+  const message = (text, error = false) => {
+    status.textContent = text;
+    status.setAttribute('role', error ? 'alert' : 'status');
+  };
+  const current = () => crops.find((crop) => crop.name === active);
+  const coordinates = () => current()?.crop || delivered.get(active)?.crop;
+  const draw = () => {
+    const crop = coordinates();
+    rectangle.hidden = !crop;
+    if (!crop) return;
+    rectangle.style.left = `${(crop.x / sourceWidth) * 100}%`;
+    rectangle.style.top = `${(crop.y / sourceHeight) * 100}%`;
+    rectangle.style.width = `${(crop.width / sourceWidth) * 100}%`;
+    rectangle.style.height = `${(crop.height / sourceHeight) * 100}%`;
+  };
+  const render = () => {
+    const crop = coordinates();
+    Object.entries(controls).forEach(([key, control]) => {
+      control.disabled = !ready || !crop;
+      control.value = crop?.[key] ?? 0;
+      control.max = key === 'x' || key === 'width' ? sourceWidth : sourceHeight;
+    });
+    picker.disabled = !ready;
+    picker.value = active;
+    revert.disabled = !ready || !current()?.crop || !delivered.has(active);
+    dirty = false;
+    draw();
+  };
+  const commit = () => {
+    if (!dirty) return;
+    const crop = validateCropRectangle({
+      ...Object.fromEntries(Object.entries(controls).map(([key, control]) => [
+        key, control.value === '' || control.value == null ? NaN : Number(control.value),
+      ])),
+      sourceWidth,
+      sourceHeight,
+    });
+    current().crop = crop;
+    dirty = false;
+    revert.disabled = !delivered.has(active);
+    draw();
+    message('Custom crop — applies only to this block.');
+  };
+  Object.values(controls).forEach((control) => {
+    control.addEventListener('input', () => { dirty = true; });
+    control.addEventListener('change', () => {
+      dirty = true;
+      try { commit(); } catch (error) { message(error.message, true); }
+      onChange();
+    });
+  });
+  picker.addEventListener('change', () => {
+    try {
+      commit();
+      if (!crops.some((crop) => crop.name === picker.value)) return;
+      active = picker.value;
+      message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
+      render();
+    } catch (error) {
+      picker.value = active;
+      message(error.message, true);
+    }
+  });
+  revert.addEventListener('click', () => {
+    if (!ready || !delivered.has(active)) return;
+    delete current().crop;
+    message('Delivered Smart Crop restored. Save to update this block.');
+    render();
+    onChange();
+  });
+  rectangle.addEventListener('pointerdown', (event) => {
+    if (!ready || event.button !== 0) return;
+    try { commit(); } catch (error) { message(error.message, true); return; }
+    const bounds = stage.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    drag = {
+      pointer: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      bounds,
+      crop: { ...coordinates() },
+      resize: event.target === handle,
+    };
+    rectangle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  rectangle.addEventListener('pointermove', (event) => {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const dx = Math.round(((event.clientX - drag.x) / drag.bounds.width) * sourceWidth);
+    const dy = Math.round(((event.clientY - drag.y) / drag.bounds.height) * sourceHeight);
+    const crop = { ...drag.crop };
+    if (drag.resize) {
+      crop.width = Math.max(1, Math.min(sourceWidth - crop.x, crop.width + dx));
+      crop.height = Math.max(1, Math.min(sourceHeight - crop.y, crop.height + dy));
+    } else {
+      crop.x = Math.max(0, Math.min(sourceWidth - crop.width, crop.x + dx));
+      crop.y = Math.max(0, Math.min(sourceHeight - crop.height, crop.y + dy));
+    }
+    current().crop = validateCropRectangle(crop);
+    render();
+    message('Custom crop — applies only to this block.');
+    onChange();
+  });
+  const endDrag = () => { drag = undefined; };
+  rectangle.addEventListener('pointerup', endDrag);
+  rectangle.addEventListener('pointercancel', endDrag);
+  rectangle.addEventListener('lostpointercapture', endDrag);
+  image.addEventListener('error', () => {
+    if (!section.hidden) message('The original image preview could not load. Use the original-pixel coordinate fields.', true);
+  });
+  return {
+    section,
+    show(visible) {
+      section.hidden = !visible;
+      if (!visible) drag = undefined;
+    },
+    clear() {
+      generation += 1;
+      ready = false;
+      drag = undefined;
+      section.hidden = true;
+      image.removeAttribute('src');
+    },
+    get ready() { return ready; },
+    async load(href, savedCrops) {
+      generation += 1;
+      const request = generation;
+      ready = false;
+      drag = undefined;
+      picker.replaceChildren();
+      crops = [];
+      active = '';
+      dimensions.textContent = '';
+      render();
+      image.removeAttribute('src');
+      message('Loading original image dimensions and delivered Smart Crops...');
+      onChange();
+      try {
+        const saved = validateSmartCrops(savedCrops);
+        const metadata = await discoverCropRectangles(href, fetchMetadata);
+        if (request !== generation) return false;
+        ({ sourceWidth, sourceHeight } = metadata);
+        if (saved.some(({ crop }) => crop && (crop.sourceWidth !== sourceWidth
+          || crop.sourceHeight !== sourceHeight))) {
+          throw new Error('The original image dimensions have changed. Saved crops were retained; reselect the asset before editing.');
+        }
+        delivered = new Map(metadata.crops.map((crop) => [crop.name, crop]));
+        crops = saved.map((crop) => ({ ...crop }));
+        metadata.crops.forEach(({ crop, ...entry }) => {
+          if (!crops.some((item) => item.name === entry.name)) crops.push(entry);
+        });
+        if (!crops.length || crops.some((crop) => !crop.crop && !delivered.has(crop.name))) {
+          throw new Error('Delivered rectangles are unavailable for these Smart Crops. Saved crops have not changed.');
+        }
+        crops.forEach(({ name }) => picker.append(element('sp-menu-item', name, { value: name })));
+        active = crops[0].name;
+        const preview = cropAssetUrl(href);
+        // A modified rendition is not the original coordinate space.
+        preview.search = '';
+        image.width = sourceWidth;
+        image.height = sourceHeight;
+        image.src = preview.href;
+        dimensions.textContent = `Original image: ${sourceWidth} × ${sourceHeight} pixels.`;
+        ready = true;
+        render();
+        message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
+        onChange();
+        return true;
+      } catch (error) {
+        if (request !== generation) return false;
+        message(`${error.message} No changes were saved.`, true);
+        ready = false;
+        onChange();
+        return false;
+      }
+    },
+    read() {
+      if (!ready) throw new Error('Wait for valid image crop metadata before saving. Saved crops have not changed.');
+      commit();
+      return validateSmartCrops(crops);
+    },
+  };
+}

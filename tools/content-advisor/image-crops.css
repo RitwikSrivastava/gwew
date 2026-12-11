@@ -1,0 +1,59 @@
+.image-crop-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+.image-crop-editor[hidden] {
+  display: none;
+}
+
+.image-crop-editor .image-crop-stage {
+  position: relative;
+  width: 100%;
+  margin: 16px 0;
+  overflow: hidden;
+  line-height: 0;
+  background: #e6e6e6;
+}
+
+.image-crop-editor .image-crop-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.image-crop-editor .image-crop-rectangle {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  outline: 1px solid #1473e6;
+  box-shadow: 0 0 0 9999px #0006;
+  cursor: move;
+  touch-action: none;
+}
+
+.image-crop-editor .image-crop-handle {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  background: #1473e6;
+  cursor: nwse-resize;
+}
+
+.image-crop-editor .image-crop-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.image-crop-editor sp-number-field,
+.image-crop-editor sp-picker {
+  width: 100%;
+}

@@ -3,14 +3,55 @@ export const videoDefaults = {
   controls: true,
   loop: false,
   muted: false,
-  isLetterBoxed: true,
   responsive: true,
   fill: true,
   fluid: false,
   transition: 'fade,2,0.5',
   captions: [],
   captionsLang: '',
+  styles: {},
 };
+
+export const videoStyleFields = {
+  '--dm-control-bar-bg': { label: 'Control-bar background', type: 'color', placeholder: 'rgba(43, 51, 63, 0.7)' },
+  '--dm-accent-color': { label: 'Accent color', type: 'color', placeholder: '#fff' },
+  '--dm-icon-color': { label: 'Icon color', type: 'color', placeholder: '#fff' },
+  '--dm-big-play-bg': { label: 'Play-button background', type: 'color', placeholder: 'rgba(43, 51, 63, 0.7)' },
+  '--dm-progress-rail-bg': { label: 'Progress-rail background', type: 'color', placeholder: 'rgba(115, 133, 159, 0.5)' },
+  '--dm-control-bar-scale': { label: 'Control-bar size', type: 'length', placeholder: '1em' },
+  '--dm-border-color': { label: 'Play-button border color', type: 'color', placeholder: '#fff' },
+  '--dm-big-play-border-radius': { label: 'Play-button corner radius', type: 'radius', placeholder: '0.4em' },
+  '--dm-big-play-aspect-ratio': { label: 'Play-button aspect ratio', type: 'ratio', placeholder: '3/1.63332' },
+  '--dm-big-play-scale': { label: 'Play-button size', type: 'length', placeholder: '1em' },
+  '--a11y-slider-track-color': { label: 'Accessible slider-track color', type: 'color', placeholder: '#7e96ab' },
+};
+
+function validateVideoStyles(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Video styles must be an object containing supported CSS variables only.');
+  }
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => {
+    const definition = videoStyleFields[name];
+    if (!Object.hasOwn(videoStyleFields, name) || typeof item !== 'string' || item.length > 100) {
+      throw new Error('Use supported video CSS variables with short CSS values.');
+    }
+    const text = item.trim();
+    let valid;
+    if (definition.type === 'color') {
+      valid = /^(?:#[a-f0-9]{3,8}|[a-z]+|(?:rgb|rgba|hsl|hsla)\([0-9.,%+\-/\s]+\))$/i.test(text)
+        && CSS.supports('color', text);
+    } else if (definition.type === 'ratio') {
+      valid = /^\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?$/.test(text)
+        && text.split('/').every((part) => Number(part) > 0);
+    } else {
+      valid = /^(?:\d+(?:\.\d+)?|\.\d+)(?:px|em|rem|%)$/.test(text)
+        && (definition.type === 'radius' || parseFloat(text) > 0);
+      if (text === '0' && definition.type === 'radius') valid = true;
+    }
+    if (!valid) throw new Error(`Invalid ${definition.label.toLowerCase()} value.`);
+    return [name, text];
+  }));
+}
 
 function httpsUrl(value) {
   const url = new URL(value);
@@ -31,10 +72,13 @@ export function videoDeliveryUrl(value) {
 
 export function validateVideoConfig(value = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
-    || Object.keys(value).some((key) => !Object.hasOwn(videoDefaults, key))) {
+    || Object.keys(value).some((key) => !Object.hasOwn(videoDefaults, key) && key !== 'isLetterBoxed')) {
     throw new Error('Viewer Config must be an object containing supported video options only.');
   }
   const config = { ...videoDefaults, ...value };
+  // Older authored blocks may still contain this retired option.
+  delete config.isLetterBoxed;
+  config.styles = validateVideoStyles(config.styles);
   Object.entries(videoDefaults).forEach(([key, fallback]) => {
     if (typeof fallback === 'boolean' && typeof config[key] !== 'boolean') {
       throw new Error(`${key} must be true or false.`);
@@ -84,6 +128,7 @@ export function videoViewerParams(href, value) {
     key.toLowerCase(), item,
   ]));
   delete params.captionslang;
+  delete params.styles;
   return {
     ...params,
     language: config.captionsLang || undefined,

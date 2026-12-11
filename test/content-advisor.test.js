@@ -421,7 +421,6 @@ try {
     muted: true,
     loop: true,
     controls: false,
-    isLetterBoxed: false,
     transition: 'slide,-1,0.3',
     captionsLang: 'en',
     captions: [{
@@ -431,14 +430,42 @@ try {
       kind: 'captions',
       default: true,
     }],
+    styles: {
+      '--dm-control-bar-bg': 'rgba(20, 30, 40, 0.8)',
+      '--dm-accent-color': '#ff6600',
+      '--dm-icon-color': 'white',
+      '--dm-big-play-bg': 'transparent',
+      '--dm-progress-rail-bg': 'hsl(220, 20%, 30%)',
+      '--dm-control-bar-scale': '1.2em',
+      '--dm-border-color': '#fff',
+      '--dm-big-play-border-radius': '0',
+      '--dm-big-play-aspect-ratio': '16/9',
+      '--dm-big-play-scale': '1.5rem',
+      '--a11y-slider-track-color': '#7e96ab',
+    },
   });
   const viewerParams = videoViewerParams(videoHref, viewerConfig);
-  assert(viewerParams.autoplay && !viewerParams.controls && !viewerParams.isletterboxed
+  assert(viewerParams.autoplay && !viewerParams.controls
     && viewerParams.language === 'en'
     && viewerParams.sources.DASH === videoHref.replace('/play', '/manifest.mpd')
     && viewerParams.sources.HLS === videoHref.replace('/play', '/manifest.m3u8')
     && viewerParams.posterimage === videoHref.replace('/play', '/as/thumbnail.jpeg?preferwebp=true')
     && Array.isArray(viewerParams.captions), 'Embed API receives normalized playback/layout keys, caption objects, language, and asset manifests');
+  assert(
+    !('styles' in viewerParams) && !('isletterboxed' in viewerParams)
+    && !('isLetterBoxed' in validateVideoConfig({ isLetterBoxed: false })),
+    'CSS styles are not viewer parameters and retired letterbox settings do not break older content',
+  );
+  await Promise.all([
+    null, [], 'color:red', { '--unknown': 'red' }, { color: 'red' },
+    { '--dm-accent-color': 'url(https://example.com/a.svg)' },
+    { '--dm-accent-color': 'red; background: url(https://example.com)' },
+    { '--dm-accent-color': 'var(--site-color)' },
+    { '--dm-icon-color': 123 }, { '--dm-icon-color': 'not-a-color' },
+    { '--dm-control-bar-scale': '-1em' }, { '--dm-big-play-scale': '0px' },
+    { '--dm-big-play-border-radius': 'calc(1px + 2px)' },
+    { '--dm-big-play-aspect-ratio': '16/0' },
+  ].map((styles) => rejects(() => validateVideoConfig({ styles }), 'Invalid CSS names, values, and declarations are rejected')));
   await rejects(() => validateVideoConfig({ controls: 'false' }), 'String booleans are rejected');
   await rejects(() => validateVideoConfig({ transition: 'slide,-2,0.3' }), 'Invalid transition delays are rejected');
   await rejects(() => validateVideoConfig({ customcss: 'https://example.com/style.css' }), 'Unconfigured viewer options cannot bypass the UI');
@@ -475,6 +502,7 @@ try {
     async init() {
       if (failedInit) throw new Error('Viewer initialization failed');
       const video = document.createElement('video');
+      video.className = 'video-js';
       document.getElementById(this.options.containerId).append(video);
       if (pauseInit) await new Promise((resolve) => { finishInit = resolve; });
       return {
@@ -495,7 +523,9 @@ try {
   };
   try {
     const firstVideoBlock = fixture.firstElementChild;
-    const secondVideoBlock = firstVideoBlock.cloneNode(true);
+    const secondVideoBlock = new DOMParser().parseFromString(videoBlockHtml(videoHref, alt, {
+      ...viewerConfig, styles: { '--dm-accent-color': '#00ff00' },
+    }), 'text/html').body.firstElementChild;
     fixture.append(secondVideoBlock);
     await Promise.all([decorateVideo(firstVideoBlock), decorateVideo(secondVideoBlock)]);
     const containers = [...fixture.querySelectorAll('.dm-video-player')];
@@ -514,6 +544,13 @@ try {
       && containers[0].getAttribute('aria-label') === alt
       && JSON.parse(containers[0].dataset.viewerConfig).muted
       && !fixture.textContent.includes('Viewer Config'), 'One shared delivery loader receives media URLs derived from /play and options from saved JSON');
+    assert(
+      containers[0].querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#ff6600'
+      && containers[1].querySelector('.video-js').style.getPropertyValue('--dm-accent-color') === '#00ff00'
+      && !containers[1].querySelector('.video-js').style.getPropertyValue('--dm-control-bar-scale')
+      && containers[0].querySelector('.video-js').style.getPropertyValue('--dm-big-play-aspect-ratio') === '16/9',
+      'Saved theme overrides reach the actual player and remain isolated between concurrent videos',
+    );
     fixture.replaceChildren();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     assert(disposedPlayers === 2, 'Removing inline players disposes viewer resources');
@@ -581,8 +618,11 @@ try {
   videoSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
   videoPanel.handleAssetSelection([videoAsset]);
   assert(!fixture.querySelector('#video-configurator').hidden && !videoInsertion, 'Choosing a video reveals its configurator without inserting');
+  assert(!fixture.querySelector('[name="isLetterBoxed"]'), 'Letterbox is no longer an authoring option');
   fixture.querySelector('[name="autoplay"]').checked = true;
   fixture.querySelector('[name="muted"]').checked = true;
+  fixture.querySelector('[name="--dm-accent-color"]').value = '#123456';
+  fixture.querySelector('[name="--dm-big-play-border-radius"]').value = '50%';
   fixture.querySelector('[name="effect"]').value = 'slide';
   fixture.querySelector('#video-configurator button').click();
   fixture.querySelector('[name="src"]').value = viewerConfig.captions[0].src;
@@ -591,17 +631,26 @@ try {
   await videoPanel.handleSelection([videoAsset]);
   const insertedVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
+    && readVideoConfig(insertedVideo).styles['--dm-accent-color'] === '#123456'
+    && readVideoConfig(insertedVideo).styles['--dm-big-play-border-radius'] === '50%'
+    && !('--dm-icon-color' in readVideoConfig(insertedVideo).styles)
     && readVideoConfig(insertedVideo).captions[0].language === 'en'
     && insertedVideo.querySelector('a').href === videoHref, 'New video insertion saves /play and UI-configured JSON together');
   videoSubscriber({ ...videoSnapshot, html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"') });
   videoPanel.handleAssetSelection([]);
   videoPanel.handleAssetSelection([videoAsset]);
   assert(fixture.querySelector('[name="loop"]').checked
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#ff6600'
     && fixture.querySelector('[name="src"]').value === viewerConfig.captions[0].src, 'Reselecting the existing asset restores its saved configuration');
   fixture.querySelector('[name="loop"]').checked = false;
+  fixture.querySelector('[name="--dm-accent-color"]').value = '';
   await videoPanel.handleSelection([videoAsset]);
-  assert(videoOptions.replace && videoOptions.expected.blockIndex === 0
-    && !readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).loop, 'Existing DM Video replacement is guarded and saves edited options');
+  assert(
+    videoOptions.replace && videoOptions.expected.blockIndex === 0
+    && !readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).loop
+    && !('--dm-accent-color' in readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles),
+    'Existing DM Video replacement is guarded, saves edited options, and clears blank style overrides',
+  );
   videoInsertion = undefined;
   videoSubscriber({ ...videoSnapshot, editable: false });
   await videoPanel.handleSelection([videoAsset]);
@@ -659,6 +708,7 @@ try {
   aem2doc(`<body><main><div>${videoHtml}</div></main></body>`, videoDoc);
   const storedVideo = new DOMParser().parseFromString(doc2aem(videoDoc), 'text/html').querySelector('.dm-video');
   assert(storedVideo.querySelector('a').getAttribute('href') === videoHref
+    && readVideoConfig(storedVideo).styles['--dm-accent-color'] === '#ff6600'
     && readVideoConfig(storedVideo).captions[0].label === viewerConfig.captions[0].label
     && readVideoConfig(storedVideo).transition === viewerConfig.transition, 'Video URL and viewer/caption JSON survive the official EW/DA serialization roundtrip');
   videoDoc.destroy();

@@ -1,4 +1,6 @@
-import { validateVideoConfig, videoDefaults, videoDeliveryUrl } from '../../scripts/video-config.js';
+import {
+  validateVideoConfig, videoDefaults, videoDeliveryUrl, videoStyleFields,
+} from '../../scripts/video-config.js';
 
 export function isVideoAsset(asset) {
   const mime = asset?.mimetype || asset?.['dc:format'];
@@ -108,13 +110,25 @@ export default function mountVideoConfigurator(root) {
     controls: 'Show controls',
     loop: 'Loop',
     muted: 'Start muted',
-    isLetterBoxed: 'Letterbox (show the whole video)',
     responsive: 'Responsive controls',
     fill: 'Fill the player container',
     fluid: 'Fluid player height',
   };
   Object.entries(labels).forEach(([name, label]) => {
     field(options, name, label, 'checkbox', videoDefaults[name]);
+  });
+  const styles = document.createElement('fieldset');
+  const stylesLegend = document.createElement('legend');
+  stylesLegend.textContent = 'Viewer appearance';
+  const stylesHint = document.createElement('p');
+  stylesHint.textContent = 'Leave blank for viewer defaults. Colors accept hex, names, rgb(), or hsl(). Sizes accept px, em, rem, or %. Aspect ratio uses width/height.';
+  styles.append(stylesLegend, stylesHint);
+  form.append(styles);
+  const styleInputs = Object.entries(videoStyleFields).map(([name, definition]) => {
+    const input = field(styles, name, definition.label);
+    input.placeholder = definition.placeholder;
+    input.maxLength = 100;
+    return input;
   });
   const transition = document.createElement('fieldset');
   const transitionLegend = document.createElement('legend');
@@ -162,6 +176,7 @@ export default function mountVideoConfigurator(root) {
     reset(value = {}) {
       const config = validateVideoConfig(value);
       Object.keys(labels).forEach((key) => { form.elements[key].checked = config[key]; });
+      styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
       [form.elements.effect.value, delay.value, duration.value] = config.transition.split(',');
       form.elements.captionsLang.value = config.captionsLang;
       tracks.replaceChildren();
@@ -173,6 +188,9 @@ export default function mountVideoConfigurator(root) {
         (key) => [key, form.elements[key].checked],
       ));
       config.transition = `${form.elements.effect.value},${delay.value},${duration.value}`;
+      config.styles = Object.fromEntries(styleInputs.filter((input) => input.value.trim()).map(
+        (input) => [input.name, input.value.trim()],
+      ));
       config.captionsLang = form.elements.captionsLang.value.trim();
       config.captions = [...tracks.children].map((row) => Object.fromEntries(
         [...row.querySelectorAll('input, select')].map((input) => [

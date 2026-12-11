@@ -50,6 +50,11 @@ export default async function decorate(block) {
       player?.dispose?.();
       return;
     }
+    container.querySelectorAll('.video-js').forEach((element) => {
+      Object.entries(config.styles).forEach(([name, value]) => {
+        element.style.setProperty(name, value);
+      });
+    });
     const observer = new MutationObserver(() => {
       if (!container.isConnected) {
         observer.disconnect();

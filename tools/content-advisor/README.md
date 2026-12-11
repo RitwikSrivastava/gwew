@@ -125,7 +125,7 @@ so repeat normalization preserves them. Other blocks keep their existing behavio
 ### Configure a video viewer
 
 Choose a video to reveal the **Video viewer** configurator below the selector.
-Set playback, layout, control-bar transition, and captions/subtitles, then click
+Set playback, layout, appearance, control-bar transition, and captions/subtitles, then click
 the same **Select** button. Highlighting a video does not insert it.
 The controls live in CCA (this repository's Custom Content Advisor wrapper),
 alongside Adobe's hosted CA; they do not require changes to Adobe's hosted picker.
@@ -142,6 +142,10 @@ and edit saved options. A different asset resets the controls to viewer defaults
 Captions have an HTTPS WebVTT URL, label, language, kind, and optional default.
 Autoplay remains subject to browser policies. Overlays, chapters, arbitrary
 viewer parameters, custom delivery domains, and Scene7 videos are not included.
+**Viewer appearance** controls the viewer's supported CSS variables, including
+colors, control-bar/play-button sizes, play-button shape, and accessible slider
+color. Leave a field blank to use the viewer default. Overrides are saved under
+`styles` in the same JSON and scoped to the individual video.
 See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.
 
 ## Local checks and limits

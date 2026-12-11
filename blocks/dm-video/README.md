@@ -2,7 +2,7 @@
 
 Displays an approved Dynamic Media OpenAPI video with per-video viewer settings.
 Use the Content Advisor panel to select a video and configure playback, layout,
-control-bar transitions, and WebVTT captions before clicking **Select**.
+appearance, control-bar transitions, and WebVTT captions before clicking **Select**.
 
 The panel inserts this block at the cursor, or updates a selected DM Video block
 using EW's guarded replacement. Reselecting the same asset in an existing block
@@ -11,7 +11,7 @@ restores its saved settings. Selecting a different asset starts with defaults.
 | DM Video | |
 | --- | --- |
 | Video | A link to `https://delivery-p123-e456.adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play` |
-| Viewer Config | `{"autoplay":false,"controls":true,"loop":false,"muted":false,"isLetterBoxed":true,"responsive":true,"fill":true,"fluid":false,"transition":"fade,2,0.5","captions":[],"captionsLang":""}` |
+| Viewer Config | `{"autoplay":false,"controls":true,"loop":false,"muted":false,"responsive":true,"fill":true,"fluid":false,"transition":"fade,2,0.5","captions":[],"captionsLang":"","styles":{"--dm-accent-color":"#ff6600","--dm-control-bar-scale":"1.2em"}}` |
 
 A one-cell video row is also supported. The JSON is ordinary text so EW/DA
 can save it without custom attributes. Missing settings use defaults; invalid
@@ -20,10 +20,34 @@ URL or configuration. Only Adobe `delivery-*.adobeaemcloud.com` URLs under
 `/adobe/assets/urn:aaid:aem:.../play`, without query parameters, are supported.
 Image custom-origin/base-path overrides do not enable custom video hosts.
 
-Playback settings are booleans. `isLetterBoxed` keeps the whole video visible;
-`responsive` adapts controls, `fill` fills the player container, and `fluid`
+Playback settings are booleans. `responsive` adapts controls, `fill` fills the player container, and `fluid`
 lets the viewer adapt its height. The inline player container is 16:9.
 Browsers may block autoplay, especially when unmuted.
+
+**Viewer appearance** saves optional CSS-variable overrides in `styles`:
+
+| Variable | Controls |
+| --- | --- |
+| `--dm-control-bar-bg` | Control-bar background color |
+| `--dm-accent-color` | Progress and volume accent color |
+| `--dm-icon-color` | Icon color |
+| `--dm-big-play-bg` | Play-button background color |
+| `--dm-progress-rail-bg` | Progress-rail background color |
+| `--dm-border-color` | Play-button border color |
+| `--a11y-slider-track-color` | Accessible progress/volume track color |
+| `--dm-control-bar-scale` | Control-bar size |
+| `--dm-big-play-scale` | Play-button size |
+| `--dm-big-play-border-radius` | Play-button corner radius |
+| `--dm-big-play-aspect-ratio` | Play-button width/height ratio |
+
+Colors accept hex, named colors, `rgb()`/`rgba()`, or `hsl()`/`hsla()`.
+Sizes accept positive `px`, `em`, `rem`, or `%` values; the corner radius also
+accepts zero. Ratios use positive numbers, for example `16/9`.
+Blank fields omit the override and retain the viewer's own defaults.
+Overrides apply only to that video's `.video-js` element, not other blocks.
+Arbitrary CSS, URLs, and custom property names are not accepted.
+The retired `isLetterBoxed` setting is ignored when reading older blocks and
+removed on the next CCA save; the viewer's default behavior applies.
 
 `transition` uses `effect,delay,duration`, with times in seconds. Effects are
 `fade`, `slide`, `cut`, and `none`. A delay of `-1` keeps controls visible.

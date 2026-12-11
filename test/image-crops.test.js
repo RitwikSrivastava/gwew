@@ -262,6 +262,120 @@ try {
   assert(replacements[2].options.expected.html === latest.html
     && readSmartCrops(latestBlock)[0].crop.x === 210, 'Stale metadata response cannot save another selected source');
   passed.push('EW Layout image editor, atomic guarded save, picker return, approval and permission gates, same-source overrides, async source safety');
+
+  const refreshRoot = document.createElement('div');
+  refreshRoot.innerHTML = '<p id="status"></p><div id="selector"></div><footer><sp-button id="choose-asset" hidden>Choose another asset</sp-button><sp-button id="select" disabled>Select</sp-button></footer>';
+  fixture.append(refreshRoot);
+  const refreshBlock = block(base, saved);
+  refreshBlock.dataset.blockIndex = '42';
+  const authoredImage = document.createElement('img');
+  authoredImage.src = base;
+  authoredImage.dataset.imageIndex = '27';
+  authoredImage.dataset.imageVersion = 'before';
+  refreshBlock.querySelector('a').replaceWith(authoredImage);
+  let hostSnapshot = { ...snapshot, html: `<main>${refreshBlock.outerHTML}</main>` };
+  let subscriptions = 0;
+  let metadataLoads = 0;
+  const refreshedSaves = [];
+  // eslint-disable-next-line import/no-unresolved -- Exercise EW's actual hosted SDK.
+  const { createHostActions } = await import('https://da.live/nx/utils/sdk.js');
+  const refreshChannel = new MessageChannel();
+  refreshChannel.port1.onmessage = ({ data }) => {
+    if (data.action === 'subscribeLiveDocument') {
+      subscriptions += 1;
+      refreshChannel.port1.postMessage({ action: 'liveDocument', ...hostSnapshot });
+    }
+    if (data.action === 'sendHTML') {
+      const { html, ...options } = data.details;
+      const ok = hostSnapshot.editable && options.expected.html === hostSnapshot.html
+        && options.expected.blockIndex === hostSnapshot.selection.blockIndex;
+      if (ok) refreshedSaves.push({ html, options });
+      refreshChannel.port1.postMessage({
+        action: 'sdkResponse',
+        requestId: data.requestId,
+        result: ok ? { ok: true, ...hostSnapshot } : { ok: false, error: 'STALE_LIVE' },
+      });
+    }
+  };
+  const refreshPanel = mountPanel({
+    root: refreshRoot,
+    fetchMetadata: async () => { metadataLoads += 1; return Response.json(metadata); },
+    resolveSelection: () => { throw new Error('Existing images do not need reselection'); },
+    actions: createHostActions({
+      port: refreshChannel.port2, capabilities: { sendHTMLReplace: 1 },
+    }),
+  });
+  await waitFor(() => !refreshRoot.querySelector('#select').disabled);
+  const draftX = refreshRoot.querySelector('[name="x"]');
+  draftX.value = 180;
+  draftX.dispatchEvent(new Event('input'));
+  authoredImage.classList.add('ProseMirror-selectednode');
+  authoredImage.dataset.imageVersion = 'after';
+  refreshBlock.dataset.blockIndex = '60';
+  hostSnapshot = { ...hostSnapshot, html: `<main><p>Unrelated edit</p>${refreshBlock.outerHTML}</main>` };
+  await refreshPanel.handleSelection([]);
+  assert(
+    subscriptions === 2 && refreshedSaves.length === 1 && metadataLoads === 1,
+    'Saving refreshes the SDK snapshot without reloading the same image or discarding its draft',
+  );
+  const refreshedBlock = new DOMParser().parseFromString(refreshedSaves[0].html, 'text/html').body.firstElementChild;
+  assert(
+    readSmartCrops(refreshedBlock)[0].crop.x === 180
+    && refreshedSaves[0].options.expected.html === hostSnapshot.html,
+    'Image-selection styling and unrelated edits do not create stale saves; the exact fresh HTML is still guarded',
+  );
+  authoredImage.alt = 'Changed by another editor';
+  hostSnapshot = { ...hostSnapshot, html: `<main>${refreshBlock.outerHTML}</main>` };
+  await refreshPanel.handleSelection([]);
+  assert(
+    refreshedSaves.length === 1 && refreshRoot.querySelector('#status').textContent.includes('changed'),
+    'A real concurrent edit to the target image is rejected before replacement',
+  );
+  await waitFor(() => !refreshRoot.querySelector('#select').disabled);
+  hostSnapshot = { ...hostSnapshot, editable: false };
+  await refreshPanel.handleSelection([]);
+  assert(
+    refreshedSaves.length === 1 && refreshRoot.querySelector('#select').disabled,
+    'Permission loss during snapshot refresh cannot save crop changes',
+  );
+  refreshChannel.port1.close();
+  refreshChannel.port2.close();
+  passed.push('Fresh SDK snapshots preserve crop drafts and concurrency/permission protections');
+
+  const imageStyles = document.createElement('link');
+  imageStyles.rel = 'stylesheet';
+  imageStyles.href = '../blocks/dm-image/dm-image.css';
+  await new Promise((resolve, reject) => {
+    imageStyles.onload = resolve;
+    imageStyles.onerror = reject;
+    document.head.append(imageStyles);
+  });
+  const hitTarget = document.createElement('div');
+  hitTarget.className = 'dm-image';
+  hitTarget.style.cssText = 'position:fixed;left:0;top:0;width:40px;height:40px;z-index:2147483647';
+  hitTarget.innerHTML = '<picture><img width="40" height="40" style="height:40px" alt=""></picture>';
+  document.body.append(hitTarget);
+  try {
+    assert(
+      document.elementFromPoint(20, 20).closest('picture'),
+      'Published DM Images retain ordinary image pointer interaction',
+    );
+    document.body.classList.add('quick-edit');
+    assert(
+      document.elementFromPoint(20, 20) === hitTarget,
+      'EW Layout clicks target the DM Image block rather than an unresolvable plain-link image',
+    );
+    hitTarget.classList.remove('dm-image');
+    assert(
+      document.elementFromPoint(20, 20).closest('picture'),
+      'Ordinary images outside DM Image retain inline selection in EW',
+    );
+  } finally {
+    document.body.classList.remove('quick-edit');
+    hitTarget.remove();
+    imageStyles.remove();
+  }
+  passed.push('Layout block hit-testing without changing published or ordinary image interaction');
   document.body.dataset.result = 'passed';
   document.querySelector('#results').textContent = `Passed ${passed.length} image crop regression groups:\n${passed.join('\n')}`;
 } catch (error) {

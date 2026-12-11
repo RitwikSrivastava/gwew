@@ -635,11 +635,25 @@ try {
   videoPanel.handleAssetSelection([videoAsset]);
   assert(!fixture.querySelector('#video-configurator').hidden && !videoInsertion, 'Choosing a video reveals its configurator without inserting');
   assert(!fixture.querySelector('[name="isLetterBoxed"]'), 'Letterbox is no longer an authoring option');
+  const viewerTabs = fixture.querySelector('sp-tabs');
+  await viewerTabs.updateComplete;
+  const appearanceTab = viewerTabs.querySelector('sp-tab[value="appearance"]');
+  const behaviorTab = viewerTabs.querySelector('sp-tab[value="behavior"]');
+  assert(
+    viewerTabs.selected === 'appearance'
+    && viewerTabs.querySelector('sp-tab-panel[value="appearance"]').selected
+    && !viewerTabs.querySelector('sp-tab-panel[value="behavior"]').selected,
+    'Viewer settings initially show Appearance and hide Behavior',
+  );
+  behaviorTab.click();
+  await viewerTabs.updateComplete;
   const autoplayControl = fixture.querySelector('[name="autoplay"]');
   await autoplayControl.updateComplete;
   autoplayControl.shadowRoot.querySelector('input').click();
   assert(autoplayControl.checked, 'Spectrum switch interaction updates its checked value');
   fixture.querySelector('[name="muted"]').checked = true;
+  appearanceTab.click();
+  await viewerTabs.updateComplete;
   const accentControl = fixture.querySelector('[name="--dm-accent-color"]');
   await accentControl.updateComplete;
   const accentInput = accentControl.shadowRoot.querySelector('input');
@@ -687,11 +701,34 @@ try {
   await changeSlider(controlSizeSlider, '1.5');
   await changeSlider(playSizeSlider, '2');
   fixture.querySelector('[name="--dm-big-play-border-radius"]').value = '50%';
+  behaviorTab.click();
+  await viewerTabs.updateComplete;
+  assert(
+    autoplayControl.checked && fixture.querySelector('[name="muted"]').checked
+    && accentControl.value === 'rgba(255, 0, 0, 0.25)'
+    && fixture.querySelector('[name="--dm-control-bar-scale"]').value === '1.5em',
+    'Switching settings tabs preserves playback, colors, and slider drafts',
+  );
+  accentControl.value = 'not-a-color';
+  await videoPanel.handleSelection([videoAsset]);
+  assert(
+    !videoInsertion && viewerTabs.selected === 'appearance',
+    'Invalid appearance settings reveal their tab and prevent saving from Behavior',
+  );
+  accentControl.value = 'rgba(255, 0, 0, 0.25)';
   fixture.querySelector('[name="effect"]').value = 'slide';
   fixture.querySelector('[data-action="add-caption"]').click();
+  await videoPanel.handleSelection([videoAsset]);
+  assert(
+    !videoInsertion && viewerTabs.selected === 'behavior'
+    && fixture.querySelector('[name="src"]').invalid,
+    'Missing caption settings reveal Behavior instead of focusing an invisible control',
+  );
   fixture.querySelector('[name="src"]').value = viewerConfig.captions[0].src;
   fixture.querySelector('[name="language"]').value = 'en';
   fixture.querySelector('[name="label"]').value = 'English';
+  appearanceTab.click();
+  await viewerTabs.updateComplete;
   await videoPanel.handleSelection([videoAsset]);
   const insertedVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
@@ -700,6 +737,7 @@ try {
     && readVideoConfig(insertedVideo).styles['--dm-control-bar-scale'] === '1.5em'
     && readVideoConfig(insertedVideo).styles['--dm-big-play-scale'] === '2em'
     && !('--dm-icon-color' in readVideoConfig(insertedVideo).styles)
+    && readVideoConfig(insertedVideo).transition.startsWith('slide,')
     && readVideoConfig(insertedVideo).captions[0].language === 'en'
     && insertedVideo.querySelector('a').href === videoHref, 'New video insertion saves /play and UI-configured JSON together');
   videoSubscriber({ ...videoSnapshot, html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"') });

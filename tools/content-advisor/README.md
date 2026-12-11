@@ -120,6 +120,7 @@ See [DM Image](../../blocks/dm-image/README.md#responsive-selection) for details
 
 ### Edit image crops
 
+With CCA open, click a DM Image in Layout to select the block and open its editor.
 The Layout crop editor reads the asset's public OpenAPI `/metadata` endpoint.
 It combines the original image dimensions with the named crops' normalized
 positions and sizes. Choose **Smart Crop** and drag/resize its preview rectangle
@@ -133,6 +134,9 @@ removes the selected override when saved.
 The image URL and other crop entries remain associated with the same block.
 Reverting an edited crop restores its delivered named Smart Crop.
 These are block-local overrides, not writes to asset metadata.
+Before saving, the wrapper refreshes EW's document snapshot without discarding
+the crop draft for an unchanged block. Changes to the target or edit access
+cancel the save; EW still checks the exact document HTML before replacing it.
 
 DM Image's responsive ratio matching honors those overrides with
 `crop=x,y,width,height` URLs; unedited crops keep named delivery.
@@ -157,6 +161,10 @@ Set playback, layout, appearance, control-bar transition, and captions/subtitles
 the same **Select** button. Highlighting a video does not insert it.
 The controls live in CCA (this repository's Custom Content Advisor wrapper),
 alongside Adobe's hosted CA; they do not require changes to Adobe's hosted picker.
+Settings use two Spectrum tabs: **Appearance** contains colors and sizing;
+**Behavior** contains playback/layout, control-bar transitions, and caption tracks.
+Switching tabs preserves unsaved settings. Saving includes both tabs, and
+validation opens the tab containing an invalid setting.
 
 The wrapper saves a **DM Video** block with the asset's
 `https://delivery-p...-e....adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play`

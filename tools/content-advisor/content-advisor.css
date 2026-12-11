@@ -86,6 +86,22 @@
   margin: 4px 0 8px;
 }
 
+.content-advisor #video-configurator sp-tabs {
+  display: block;
+  min-width: 0;
+}
+
+.content-advisor #video-configurator sp-tabs::part(tablist) {
+  position: sticky;
+  z-index: 1;
+  top: -8px;
+  background: var(--spectrum-gray-100, #fff);
+}
+
+.content-advisor #video-configurator sp-tab-panel {
+  padding: 0;
+}
+
 .content-advisor #video-configurator fieldset {
   margin: 16px 0;
   padding: 12px 16px 16px;

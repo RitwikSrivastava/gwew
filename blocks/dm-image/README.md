@@ -64,7 +64,9 @@ error rather than silently discarding it.
 
 ### Edit Smart Crops in CCA
 
-With CCA open, select a DM Image block in EW Layout. The image crop editor loads
+With CCA open, click the image to select its DM Image block in EW Layout.
+Inline image selection is disabled for this block in Layout only.
+The image crop editor loads
 the public OpenAPI asset `/metadata` endpoint, reads the original dimensions
 from `assetMetadata`, and converts the named `repositoryMetadata.smartcrops`
 rectangles from normalized coordinates to original-image pixels.
@@ -73,8 +75,10 @@ Choose **Smart Crop** and move its rectangle by dragging it, or resize using
 its bottom-right corner. Alternatively edit **Left (px)**, **Top (px)**,
 **Crop width (px)**, and **Crop height (px)** with the Spectrum controls.
 Click **Save image crops** to update that block's **Smart Crops** JSON with
-EW's guarded replacement, then wait for autosave. Changes
-to the selected block, document, or edit access prevent stale saves.
+EW's guarded replacement, then wait for autosave. Saving refreshes the live
+document first, preserving crop drafts across selection-only changes.
+Changes to the selected block or edit access prevent saving; document changes
+after the refresh still fail EW's exact-content guard.
 **Choose another asset** returns to the asset picker.
 **Back to image crops** reloads saved settings, discarding unsaved edits.
 

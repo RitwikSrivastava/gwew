@@ -241,15 +241,29 @@ export default function mountVideoConfigurator(root) {
   const title = document.createElement('h2');
   title.textContent = 'Video viewer';
   const hint = document.createElement('sp-help-text');
-  hint.textContent = 'Configure playback and appearance below. Autoplay with sound may be blocked by the browser.';
+  hint.textContent = 'Use Appearance for colors and sizing, or Behavior for playback and captions. Autoplay with sound may be blocked by the browser.';
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
   container.append(title, hint, form);
+  const tabs = document.createElement('sp-tabs');
+  tabs.selected = 'appearance';
+  tabs.label = 'Video viewer settings';
+  tabs.auto = true;
+  const panels = Object.fromEntries(['appearance', 'behavior'].map((value) => {
+    const tab = document.createElement('sp-tab');
+    tab.value = value;
+    tab.label = value === 'appearance' ? 'Appearance' : 'Behavior';
+    const panel = document.createElement('sp-tab-panel');
+    panel.value = value;
+    tabs.append(tab, panel);
+    return [value, panel];
+  }));
+  form.append(tabs);
   const options = document.createElement('fieldset');
   const legend = document.createElement('legend');
   legend.textContent = 'Playback and layout';
   options.append(legend);
-  form.append(options);
+  panels.behavior.append(options);
   const labels = {
     autoplay: 'Autoplay',
     controls: 'Show controls',
@@ -268,7 +282,7 @@ export default function mountVideoConfigurator(root) {
   const stylesHint = document.createElement('sp-help-text');
   stylesHint.textContent = 'Leave blank for viewer defaults. Colors accept hex, names, rgb(), or hsl(). Sizes accept px, em, rem, or %. Aspect ratio uses width/height.';
   styles.append(stylesLegend, stylesHint);
-  form.append(styles);
+  panels.appearance.append(styles);
   const stylePreviews = [];
   const styleInputs = Object.entries(videoStyleFields).map(([name, definition]) => {
     const input = field(styles, name, definition.label);
@@ -282,7 +296,7 @@ export default function mountVideoConfigurator(root) {
   const transitionLegend = document.createElement('legend');
   transitionLegend.textContent = 'Control-bar transition';
   transition.append(transitionLegend);
-  form.append(transition);
+  panels.behavior.append(transition);
   selectField(transition, 'effect', 'Effect', ['fade', 'slide', 'cut', 'none'], 'fade');
   const delay = field(transition, 'delay', 'Hide after seconds (-1 keeps controls visible)', 'number', '2');
   delay.min = -1;
@@ -292,7 +306,7 @@ export default function mountVideoConfigurator(root) {
   const captionsLegend = document.createElement('legend');
   captionsLegend.textContent = 'Captions and subtitles';
   captions.append(captionsLegend);
-  form.append(captions);
+  panels.behavior.append(captions);
   field(captions, 'captionsLang', 'Initial caption language (optional)');
   const tracks = document.createElement('div');
   const add = document.createElement('sp-button');
@@ -327,6 +341,7 @@ export default function mountVideoConfigurator(root) {
     show(visible) { container.hidden = !visible; },
     reset(value = {}) {
       const config = validateVideoConfig(value);
+      tabs.selected = 'appearance';
       Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
       styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
       stylePreviews.forEach((sync) => sync());
@@ -344,7 +359,8 @@ export default function mountVideoConfigurator(root) {
       );
       if (missing) {
         missing.invalid = true;
-        missing.focus();
+        tabs.selected = 'behavior';
+        tabs.updateComplete.then(() => missing.focus());
         throw new Error(`Complete ${missing.label.toLowerCase()} before saving.`);
       }
       const config = Object.fromEntries(Object.keys(labels).map(
@@ -360,7 +376,18 @@ export default function mountVideoConfigurator(root) {
           input.getAttribute('name'), input.localName === 'sp-switch' ? input.checked : input.value.trim(),
         ]),
       ));
-      return validateVideoConfig(config);
+      try {
+        validateVideoConfig({ styles: config.styles });
+      } catch (error) {
+        tabs.selected = 'appearance';
+        throw error;
+      }
+      try {
+        return validateVideoConfig(config);
+      } catch (error) {
+        tabs.selected = 'behavior';
+        throw error;
+      }
     },
   };
 }

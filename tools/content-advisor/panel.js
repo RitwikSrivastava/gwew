@@ -29,6 +29,19 @@ export default function mountPanel({
   let editingImage = false;
   let imageDestinationKey;
   let imageDestination;
+  let unsubscribeDocument;
+  let refreshedDocument;
+  const imageIdentity = (snapshot) => {
+    const block = selectedDmImage(snapshot);
+    if (!block) return undefined;
+    [block, ...block.querySelectorAll('*')].forEach((element) => {
+      ['data-block-index', 'data-prose-index', 'data-image-index', 'data-image-version']
+        .forEach((name) => element.removeAttribute(name));
+      element.classList.remove('ProseMirror-selectednode');
+      if (!element.getAttribute('class')) element.removeAttribute('class');
+    });
+    return `${snapshot.selection.blockIndex}:${block.outerHTML}`;
+  };
   const imageHref = (block) => block?.querySelector('img[src]')?.getAttribute('src')
     || block?.querySelector('a[href]')?.getAttribute('href');
   const showEditor = (mode) => {
@@ -68,7 +81,7 @@ export default function mountPanel({
   const loadImageDestination = () => {
     if (!imageEditor) return;
     const block = selectedDmImage(liveDocument);
-    const key = block ? `${liveDocument.selection.blockIndex}:${block.outerHTML}` : undefined;
+    const key = imageIdentity(liveDocument);
     if (key === imageDestinationKey) return;
     imageDestinationKey = key;
     imageDestination = undefined;
@@ -109,6 +122,41 @@ export default function mountPanel({
   imageEditor = selector && chooseAsset ? mountImageCropEditor(root, {
     fetchMetadata, onChange: updateSelect,
   }) : null;
+  const receiveDocument = (snapshot) => {
+    editable = snapshot.editable === true;
+    liveDocument = snapshot;
+    try {
+      loadVideoDestination();
+      loadImageDestination();
+    } catch (error) {
+      status.setAttribute('role', 'alert');
+      status.textContent = error.message;
+    }
+    updateSelect();
+    refreshedDocument?.(snapshot);
+  };
+  const refreshDocument = () => {
+    if (typeof unsubscribeDocument !== 'function') return Promise.resolve(liveDocument);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        refreshedDocument = undefined;
+        reject(new Error('EW did not refresh the live document. Nothing was saved; retry after reconnecting.'));
+      }, 5000);
+      refreshedDocument = (snapshot) => {
+        clearTimeout(timer);
+        refreshedDocument = undefined;
+        resolve(snapshot);
+      };
+      try {
+        unsubscribeDocument();
+        unsubscribeDocument = actions.subscribeLiveDocument(receiveDocument);
+      } catch (error) {
+        clearTimeout(timer);
+        refreshedDocument = undefined;
+        reject(error);
+      }
+    });
+  };
   const panel = {
     handleAssetSelection(assets) {
       if (editingVideo || editingImage) return;
@@ -131,12 +179,18 @@ export default function mountPanel({
           if (!block || imageHref(block) !== imageDestination?.href) {
             throw new Error('The selected image changed. Select the destination again and retry.');
           }
-          const replacement = withCropMetadata(block, null, imageEditor.read());
+          const identity = imageIdentity(snapshot);
+          const crops = imageEditor.read();
           busy = true;
           updateSelect();
+          const current = await refreshDocument();
+          if (!current.editable || identity !== imageIdentity(current)) {
+            throw new Error('The selected image or its configuration changed. Select the destination again and retry.');
+          }
+          const replacement = withCropMetadata(selectedDmImage(current), null, crops);
           const response = await actions.sendHTML(replacement, {
             replace: true,
-            expected: { html: snapshot.html, blockIndex: snapshot.selection.blockIndex },
+            expected: { html: current.html, blockIndex: current.selection.blockIndex },
           });
           if (!response?.ok) {
             throw new Error(`EW could not confirm the image crop update: ${response?.message || response?.error || 'replacement failed'}. Saved crops have not changed.`);
@@ -240,18 +294,7 @@ export default function mountPanel({
       }
     },
   };
-  actions.subscribeLiveDocument((snapshot) => {
-    editable = snapshot.editable === true;
-    liveDocument = snapshot;
-    try {
-      loadVideoDestination();
-      loadImageDestination();
-    } catch (error) {
-      status.setAttribute('role', 'alert');
-      status.textContent = error.message;
-    }
-    updateSelect();
-  });
+  unsubscribeDocument = actions.subscribeLiveDocument(receiveDocument);
   chooseAsset?.addEventListener('click', () => {
     try {
       if (imageDestination) {

@@ -82,6 +82,15 @@ after the refresh still fail EW's exact-content guard.
 **Choose another asset** returns to the asset picker.
 **Back to image crops** reloads saved settings, discarding unsaved edits.
 
+Use **+** at the right of **Smart Crop** to add a block-local crop. Enter a
+unique name and positive whole-pixel target width and height, then click
+**Add crop**. The target ratio determines responsive crop selection. The new
+crop starts with the selected rectangle, or the full original image if no
+delivered crops exist. Adjust it with the existing rectangle/coordinate tools
+and click **Save image crops**. **Cancel** discards only the pending addition.
+Finish or cancel the addition before saving or switching crops. New crops
+never modify asset metadata.
+
 An edited entry keeps its existing name, target dimensions, and aspect ratio,
 and adds an optional rectangle:
 

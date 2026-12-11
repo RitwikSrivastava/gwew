@@ -216,8 +216,7 @@ function styleSlider(parent, name, definition) {
   reset.dataset.resetStyle = name;
   reset.setAttribute('aria-label', `Reset ${definition.label.toLowerCase()} to viewer default`);
   const ratio = definition.type === 'ratio';
-  const preview = document.createElement('div');
-  const shape = document.createElement('span');
+  const radius = definition.type === 'radius';
   const proportions = document.createElement('span');
   const ratioLabel = (value) => {
     const quarters = value * 4;
@@ -228,12 +227,7 @@ function styleSlider(parent, name, definition) {
     return `${quarters / divisor}:${4 / divisor}`;
   };
   if (ratio) {
-    preview.className = 'video-shape-preview';
-    preview.setAttribute('role', 'img');
-    shape.className = 'video-play-shape';
     proportions.className = 'video-shape-ratio';
-    preview.append(shape, proportions);
-    wrapper.append(preview);
     slider.labelVisibility = 'text';
     slider.getAriaHandleText = (value) => ratioLabel(value).replace(':', ' to ');
   }
@@ -242,23 +236,21 @@ function styleSlider(parent, name, definition) {
     const endpoints = document.createElement('div');
     endpoints.className = 'video-shape-endpoints';
     endpoints.setAttribute('aria-hidden', 'true');
-    ['Tall (1:4)', 'Wide (4:1)'].forEach((label) => {
+    const [tall, wide] = ['Tall (1:4)', 'Wide (4:1)'].map((label) => {
       const endpoint = document.createElement('span');
       endpoint.textContent = label;
-      endpoints.append(endpoint);
+      return endpoint;
     });
+    endpoints.append(tall, proportions, wide);
     wrapper.append(endpoints);
   }
   wrapper.append(reset);
   parent.append(wrapper);
   let stored = '';
   let unit = 'em';
-  const updatePreview = (value = slider.value) => {
+  const updateReadout = (value = slider.value) => {
     if (!ratio) return;
-    shape.style.width = `${Math.min(128, 56 * value)}px`;
-    shape.style.aspectRatio = String(value);
     proportions.textContent = ratioLabel(value);
-    preview.setAttribute('aria-label', `Play-button shape preview, ${proportions.textContent}`);
   };
   const control = {
     name,
@@ -274,11 +266,14 @@ function styleSlider(parent, name, definition) {
         range = [0.25, 4, 0.25];
         slider.label = 'Play-button shape';
       } else {
-        const match = resolved.match(/^(\d+(?:\.\d+)?|\.\d+)(px|em|rem|%)$/);
+        const match = resolved.match(/^(\d+(?:\.\d+)?|\.\d+)(px|em|rem|%)?$/);
         numeric = Number(match[1]);
-        [, , unit] = match;
+        unit = match[2] || 'em';
         range = {
-          em: [0.5, 3, 0.05], rem: [0.5, 3, 0.05], px: [8, 48, 1], '%': [50, 300, 5],
+          em: [radius ? 0 : 0.5, 3, 0.05],
+          rem: [radius ? 0 : 0.5, 3, 0.05],
+          px: [radius ? 0 : 8, 48, 1],
+          '%': radius ? [0, 100, 1] : [50, 300, 5],
         }[unit];
         slider.label = `${definition.label} (${unit})`;
       }
@@ -288,7 +283,7 @@ function styleSlider(parent, name, definition) {
       slider.step = step;
       slider.value = numeric;
       reset.disabled = !stored;
-      updatePreview();
+      updateReadout();
     },
   };
   const updateValue = (event) => {
@@ -302,7 +297,7 @@ function styleSlider(parent, name, definition) {
       : Number(current.toFixed(2)) || current;
     stored = ratio ? `${value}/1` : `${value}${unit}`;
     reset.disabled = false;
-    updatePreview(value);
+    updateReadout(value);
   };
   slider.addEventListener('input', updateValue);
   slider.addEventListener('change', updateValue);
@@ -359,12 +354,12 @@ export default function mountVideoConfigurator(root) {
   const stylesLegend = document.createElement('legend');
   stylesLegend.textContent = 'Viewer appearance';
   const stylesHint = document.createElement('sp-help-text');
-  stylesHint.textContent = 'Choose colors, adjust sizes, and preview the play-button shape. Reset sliders or leave text fields blank for viewer defaults.';
+  stylesHint.textContent = 'Choose colors and adjust sizes, corner rounding, and shape. Reset sliders or leave color fields blank for viewer defaults.';
   styles.append(stylesLegend, stylesHint);
   panels.appearance.append(styles);
   const stylePreviews = [];
   const styleInputs = Object.entries(videoStyleFields).map(([name, definition]) => {
-    if (definition.type === 'length' || definition.type === 'ratio') {
+    if (['length', 'radius', 'ratio'].includes(definition.type)) {
       return styleSlider(styles, name, definition);
     }
     const input = field(styles, name, definition.label);

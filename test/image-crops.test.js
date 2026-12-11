@@ -136,11 +136,97 @@ try {
   width.value = 9999;
   width.dispatchEvent(new Event('input'));
   await rejects(() => editor.read(), 'Out-of-bounds coordinate edits block saving');
-  root.querySelector('sp-button').click();
+  root.querySelector('[data-action="revert-crop"]').click();
   assert(!editor.read()[0].crop, 'Revert removes override and restores delivered named crop');
-  editor.clear();
-  await rejects(() => editor.read(), 'Cleared editor cannot save stale crops');
   passed.push('Spectrum coordinate editing, invalid edits blocked, revert, stale editor cleared');
+
+  const addCrop = root.querySelector('[data-action="add-crop"]');
+  const createCrop = root.querySelector('[data-action="create-crop"]');
+  const newCrop = root.querySelector('.image-crop-new');
+  addCrop.click();
+  assert(
+    !editor.ready && !newCrop.hidden && root.querySelector('#image-crop-name').disabled,
+    'Add opens a crop form and prevents saving or switching crops before finishing',
+  );
+  await rejects(() => editor.read(), 'An unfinished new crop cannot be silently discarded by saving');
+  root.querySelector('[name="cropName"]').value = 'Small';
+  createCrop.click();
+  assert(
+    !newCrop.hidden && root.querySelector('[name="cropName"]').invalid,
+    'A duplicate crop name is rejected without replacing the existing crop',
+  );
+  root.querySelector('[name="cropName"]').value = 'Banner <local>';
+  root.querySelector('[name="targetWidth"]').value = NaN;
+  createCrop.click();
+  assert(
+    !newCrop.hidden && root.querySelector('[name="targetWidth"]').invalid,
+    'Invalid target dimensions cannot create a crop',
+  );
+  root.querySelector('[name="targetWidth"]').value = 960;
+  root.querySelector('[name="targetHeight"]').value = 540;
+  createCrop.click();
+  const added = editor.read();
+  assert(
+    editor.ready && newCrop.hidden && added.length === 4
+    && added[3].name === 'Banner <local>' && added[3].width === 960
+    && added[3].aspectRatio.height === 540 && added[3].crop.x === 287
+    && !added[0].crop && !root.querySelector('local'),
+    'A new named crop preserves delivered entries, clones the current rectangle, and treats its name as text',
+  );
+  [['x', 100], ['y', 50], ['width', 400], ['height', 300]].forEach(([key, value]) => {
+    const control = root.querySelector(`[name="${key}"]`);
+    control.value = value;
+    control.dispatchEvent(new Event('input'));
+  });
+  const localCrops = editor.read();
+  const localBlock = block(base, localCrops);
+  decorateImage(localBlock);
+  const localDesktop = new URL(localBlock.querySelector('source').srcset);
+  assert(
+    localDesktop.searchParams.get('crop') === '100,50,400,300'
+    && !localDesktop.searchParams.has('smartcrop'),
+    'Added crops roundtrip through block JSON and participate in responsive pixel-crop delivery',
+  );
+  const cropPicker = root.querySelector('#image-crop-name');
+  cropPicker.value = 'Small';
+  cropPicker.dispatchEvent(new Event('change'));
+  assert(
+    root.querySelector('[name="x"]').value === 287
+    && root.querySelector('[data-action="revert-crop"]').disabled,
+    'Editing an added crop does not mutate the delivered crop it started from',
+  );
+  addCrop.click();
+  root.querySelector('[name="cropName"]').value = 'Cancelled crop';
+  root.querySelector('[data-action="cancel-crop"]').click();
+  assert(
+    editor.ready && editor.read().length === 4,
+    'Cancelling an addition retains all existing and previously added drafts',
+  );
+  assert(
+    await editor.load(base, localCrops) && editor.read()[3].crop.x === 100,
+    'Saved block-local crops reopen even though their names are absent from asset metadata',
+  );
+  addCrop.click();
+  editor.clear();
+  assert(newCrop.hidden && addCrop.disabled, 'Clearing the editor also clears an unfinished crop addition');
+  await rejects(() => editor.read(), 'Cleared editor cannot save stale crops');
+  const emptyRoot = document.createElement('div');
+  fixture.append(emptyRoot);
+  const emptyEditor = mountImageCropEditor(emptyRoot, {
+    fetchMetadata: async () => Response.json({ ...metadata, repositoryMetadata: {} }),
+  });
+  assert(
+    await emptyEditor.load(base, []) && !emptyEditor.read().length,
+    'Valid image dimensions permit custom crops even without delivered Smart Crops',
+  );
+  emptyRoot.querySelector('[data-action="add-crop"]').click();
+  emptyRoot.querySelector('[name="cropName"]').value = 'First crop';
+  emptyRoot.querySelector('[data-action="create-crop"]').click();
+  assert(
+    emptyEditor.read()[0].crop.width === 741 && emptyEditor.read()[0].crop.height === 414,
+    'The first custom crop starts from the full original image',
+  );
+  passed.push('Adding custom crops, name/dimension validation, cancellation, draft safety, JSON persistence, responsive delivery, empty metadata');
 
   let release;
   let call = 0;
@@ -157,6 +243,13 @@ try {
   assert(await race.load(base, []), 'New selection loads');
   release(Response.json(metadata));
   assert(await first === false && !race.read()[0].crop, 'Stale async source cannot replace latest crop state');
+  raceRoot.querySelector('[data-action="add-crop"]').click();
+  raceRoot.querySelector('[name="cropName"]').value = 'Old asset draft';
+  await race.load(base.replace('aem:test', 'aem:next'), []);
+  assert(
+    raceRoot.querySelector('.image-crop-new').hidden && race.read().length === 3,
+    'Switching assets cancels an unfinished crop addition instead of applying it to the next asset',
+  );
   const failed = mountImageCropEditor(document.createElement('div'), {
     fetchMetadata: async () => new Response('', { status: 503 }),
   });
@@ -309,6 +402,12 @@ try {
   const draftX = refreshRoot.querySelector('[name="x"]');
   draftX.value = 180;
   draftX.dispatchEvent(new Event('input'));
+  refreshRoot.querySelector('[data-action="add-crop"]').click();
+  assert(refreshRoot.querySelector('#select').disabled, 'Pending crop creation disables the panel save action');
+  refreshRoot.querySelector('[name="cropName"]').value = 'Local Banner';
+  refreshRoot.querySelector('[name="targetWidth"]').value = 960;
+  refreshRoot.querySelector('[name="targetHeight"]').value = 540;
+  refreshRoot.querySelector('[data-action="create-crop"]').click();
   authoredImage.classList.add('ProseMirror-selectednode');
   authoredImage.dataset.imageVersion = 'after';
   refreshBlock.dataset.blockIndex = '60';
@@ -319,10 +418,12 @@ try {
     'Saving refreshes the SDK snapshot without reloading the same image or discarding its draft',
   );
   const refreshedBlock = new DOMParser().parseFromString(refreshedSaves[0].html, 'text/html').body.firstElementChild;
+  const refreshedCrops = readSmartCrops(refreshedBlock);
   assert(
-    readSmartCrops(refreshedBlock)[0].crop.x === 180
+    refreshedCrops[0].crop.x === 180
+    && refreshedCrops[3].name === 'Local Banner' && refreshedCrops[3].crop.x === 180
     && refreshedSaves[0].options.expected.html === hostSnapshot.html,
-    'Image-selection styling and unrelated edits do not create stale saves; the exact fresh HTML is still guarded',
+    'Fresh guarded saves retain edited rectangles and added crops across selection-only and unrelated changes',
   );
   authoredImage.alt = 'Changed by another editor';
   hostSnapshot = { ...hostSnapshot, html: `<main>${refreshBlock.outerHTML}</main>` };

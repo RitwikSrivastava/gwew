@@ -25,7 +25,7 @@ export async function discoverCropRectangles(href, fetchMetadata = fetch) {
   const data = await response.json();
   const sourceWidth = metadataNumber(data.assetMetadata?.['tiff:ImageWidth']);
   const sourceHeight = metadataNumber(data.assetMetadata?.['tiff:ImageLength']);
-  const entries = data.repositoryMetadata?.smartcrops;
+  const entries = data.repositoryMetadata?.smartcrops ?? {};
   if (!Number.isSafeInteger(sourceWidth) || sourceWidth <= 0
     || !Number.isSafeInteger(sourceHeight) || sourceHeight <= 0
     || !entries || typeof entries !== 'object' || Array.isArray(entries)) {

@@ -27,6 +27,54 @@ export default function mountImageCropEditor(root, options = {}) {
   const status = element('p', '', { role: 'status' });
   const pickerLabel = element('sp-field-label', 'Smart Crop', { for: 'image-crop-name' });
   const picker = element('sp-picker', '', { id: 'image-crop-name', label: 'Smart Crop' });
+  const pickerRow = element('div', '', { class: 'image-crop-picker-row' });
+  const addCrop = element('sp-button', '+', {
+    variant: 'secondary',
+    treatment: 'outline',
+    type: 'button',
+    'aria-label': 'Add crop',
+    'aria-expanded': 'false',
+    'data-action': 'add-crop',
+  });
+  pickerRow.append(picker, addCrop);
+  const newCrop = element('fieldset', '', {
+    class: 'image-crop-new', id: `image-new-crop-${crypto.randomUUID()}`,
+  });
+  newCrop.hidden = true;
+  addCrop.setAttribute('aria-controls', newCrop.id);
+  const newFields = element('div', '', { class: 'image-crop-fields' });
+  const newControls = {};
+  [['cropName', 'Crop name'], ['targetWidth', 'Target width (px)'], ['targetHeight', 'Target height (px)']].forEach(([key, label]) => {
+    const id = `${newCrop.id}-${key}`;
+    const name = key === 'cropName';
+    const control = element(name ? 'sp-textfield' : 'sp-number-field', '', {
+      id, name: key, required: '',
+    });
+    if (name) control.maxlength = 100;
+    else {
+      control.min = 1;
+      control.step = 1;
+      control.formatOptions = { maximumFractionDigits: 0, useGrouping: false };
+    }
+    newControls[key] = control;
+    const wrapper = element('div', '', { class: name ? 'image-crop-name-field' : '' });
+    wrapper.append(element('sp-field-label', label, { for: id }), control);
+    newFields.append(wrapper);
+  });
+  const createCrop = element('sp-button', 'Add crop', {
+    variant: 'accent', type: 'button', 'data-action': 'create-crop',
+  });
+  const cancelCrop = element('sp-button', 'Cancel', {
+    variant: 'secondary', type: 'button', 'data-action': 'cancel-crop',
+  });
+  const newActions = element('div', '', { class: 'image-crop-new-actions' });
+  newActions.append(cancelCrop, createCrop);
+  newCrop.append(
+    element('legend', 'New crop'),
+    element('p', 'Choose a unique name and target dimensions. The new crop starts with the selected rectangle; adjust it after adding.'),
+    newFields,
+    newActions,
+  );
   const dimensions = element('p');
   const stage = element('div', '', { class: 'image-crop-stage' });
   const image = element('img', '', { alt: 'Original image for crop positioning', draggable: 'false' });
@@ -45,8 +93,11 @@ export default function mountImageCropEditor(root, options = {}) {
     wrapper.append(element('sp-field-label', label, { for: id }), controls[key]);
     fields.append(wrapper);
   });
-  const revert = element('sp-button', 'Revert to delivered crop', { variant: 'secondary' });
-  section.append(heading, help, status, pickerLabel, picker, dimensions, stage, fields, revert);
+  const revert = element('sp-button', 'Revert to delivered crop', {
+    variant: 'secondary', 'data-action': 'revert-crop',
+  });
+  section.append(heading, help, status, pickerLabel, pickerRow, newCrop);
+  section.append(dimensions, stage, fields, revert);
   const footer = root.querySelector('footer');
   if (footer) footer.before(section);
   else (root.body || root).append(section);
@@ -77,13 +128,14 @@ export default function mountImageCropEditor(root, options = {}) {
   const render = () => {
     const crop = coordinates();
     Object.entries(controls).forEach(([key, control]) => {
-      control.disabled = !ready || !crop;
+      control.disabled = !ready || !crop || !newCrop.hidden;
       control.value = crop?.[key] ?? 0;
       control.max = key === 'x' || key === 'width' ? sourceWidth : sourceHeight;
     });
-    picker.disabled = !ready;
+    picker.disabled = !ready || !crops.length || !newCrop.hidden;
+    addCrop.disabled = !ready || !newCrop.hidden;
     picker.value = active;
-    revert.disabled = !ready || !current()?.crop || !delivered.has(active);
+    revert.disabled = !ready || !newCrop.hidden || !current()?.crop || !delivered.has(active);
     dirty = false;
     draw();
   };
@@ -102,6 +154,79 @@ export default function mountImageCropEditor(root, options = {}) {
     draw();
     message('Custom crop — applies only to this block.');
   };
+  const closeNewCrop = () => {
+    newCrop.hidden = true;
+    addCrop.setAttribute('aria-expanded', 'false');
+    render();
+    onChange();
+  };
+  addCrop.addEventListener('click', () => {
+    if (!ready || !newCrop.hidden) return;
+    try {
+      commit();
+      newControls.cropName.value = '';
+      newControls.targetWidth.value = current()?.width || sourceWidth;
+      newControls.targetHeight.value = current()?.height || sourceHeight;
+      Object.values(newControls).forEach((control) => { control.invalid = false; });
+      newCrop.hidden = false;
+      addCrop.setAttribute('aria-expanded', 'true');
+      render();
+      message('Name the new crop and choose its target dimensions.');
+      newControls.cropName.focus();
+      onChange();
+    } catch (error) {
+      message(error.message, true);
+    }
+  });
+  cancelCrop.addEventListener('click', () => {
+    closeNewCrop();
+    message('New crop cancelled. Existing crops have not changed.');
+    addCrop.updateComplete.then(() => addCrop.focus());
+  });
+  newCrop.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    cancelCrop.click();
+  });
+  createCrop.addEventListener('click', () => {
+    if (!ready || newCrop.hidden) return;
+    try {
+      const name = newControls.cropName.value.trim();
+      newControls.cropName.invalid = !name || name.length > 100
+        || crops.some((crop) => crop.name === name);
+      if (newControls.cropName.invalid) {
+        newControls.cropName.focus();
+        throw new Error('Use a unique crop name with 1 to 100 characters.');
+      }
+      const width = Number(newControls.targetWidth.value);
+      const height = Number(newControls.targetHeight.value);
+      newControls.targetWidth.invalid = !Number.isSafeInteger(width) || width <= 0;
+      newControls.targetHeight.invalid = !Number.isSafeInteger(height) || height <= 0;
+      const invalid = Object.values(newControls).find((control) => control.invalid);
+      if (invalid) {
+        invalid.focus();
+        throw new Error('Target width and height must be positive whole pixels.');
+      }
+      crops = validateSmartCrops([...crops, {
+        name,
+        width,
+        height,
+        aspectRatio: { width, height },
+        crop: {
+          ...(coordinates() || {
+            x: 0, y: 0, width: sourceWidth, height: sourceHeight, sourceWidth, sourceHeight,
+          }),
+        },
+      }]);
+      active = name;
+      picker.append(element('sp-menu-item', name, { value: name }));
+      closeNewCrop();
+      message('Custom crop added. Adjust its rectangle, then save image crops to update this block.');
+      picker.updateComplete.then(() => picker.focus());
+    } catch (error) {
+      message(error.message, true);
+    }
+  });
   Object.values(controls).forEach((control) => {
     control.addEventListener('input', () => { dirty = true; });
     control.addEventListener('change', () => {
@@ -130,7 +255,7 @@ export default function mountImageCropEditor(root, options = {}) {
     onChange();
   });
   rectangle.addEventListener('pointerdown', (event) => {
-    if (!ready || event.button !== 0) return;
+    if (!ready || !newCrop.hidden || event.button !== 0) return;
     try { commit(); } catch (error) { message(error.message, true); return; }
     const bounds = stage.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
@@ -179,15 +304,20 @@ export default function mountImageCropEditor(root, options = {}) {
       generation += 1;
       ready = false;
       drag = undefined;
+      newCrop.hidden = true;
+      addCrop.setAttribute('aria-expanded', 'false');
+      render();
       section.hidden = true;
       image.removeAttribute('src');
     },
-    get ready() { return ready; },
+    get ready() { return ready && newCrop.hidden; },
     async load(href, savedCrops) {
       generation += 1;
       const request = generation;
       ready = false;
       drag = undefined;
+      newCrop.hidden = true;
+      addCrop.setAttribute('aria-expanded', 'false');
       picker.replaceChildren();
       crops = [];
       active = '';
@@ -210,11 +340,11 @@ export default function mountImageCropEditor(root, options = {}) {
         metadata.crops.forEach(({ crop, ...entry }) => {
           if (!crops.some((item) => item.name === entry.name)) crops.push(entry);
         });
-        if (!crops.length || crops.some((crop) => !crop.crop && !delivered.has(crop.name))) {
+        if (crops.some((crop) => !crop.crop && !delivered.has(crop.name))) {
           throw new Error('Delivered rectangles are unavailable for these Smart Crops. Saved crops have not changed.');
         }
         crops.forEach(({ name }) => picker.append(element('sp-menu-item', name, { value: name })));
-        active = crops[0].name;
+        active = crops[0]?.name || '';
         const preview = cropAssetUrl(href);
         // A modified rendition is not the original coordinate space.
         preview.search = '';
@@ -224,7 +354,8 @@ export default function mountImageCropEditor(root, options = {}) {
         dimensions.textContent = `Original image: ${sourceWidth} × ${sourceHeight} pixels.`;
         ready = true;
         render();
-        message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
+        if (!crops.length) message('No delivered Smart Crops. Use + to add a custom crop.');
+        else message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
         onChange();
         return true;
       } catch (error) {
@@ -237,6 +368,7 @@ export default function mountImageCropEditor(root, options = {}) {
     },
     read() {
       if (!ready) throw new Error('Wait for valid image crop metadata before saving. Saved crops have not changed.');
+      if (!newCrop.hidden) throw new Error('Finish adding the new crop or cancel before saving.');
       commit();
       return validateSmartCrops(crops);
     },

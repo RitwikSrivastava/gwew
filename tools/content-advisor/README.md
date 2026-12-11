@@ -127,6 +127,13 @@ positions and sizes. Choose **Smart Crop** and drag/resize its preview rectangle
 or enter original-image pixel coordinates using Spectrum fields. Editing is
 freeform; the saved target aspect ratio still drives responsive selection.
 
+Click **+** at the far right of the crop selector to add a custom crop. Provide
+a unique name and positive whole-pixel target width/height, then click **Add crop**.
+It starts with the selected rectangle, or the full image when no delivered crops
+exist. Adjust its rectangle with the same tools and save the block normally.
+The addition form must be completed or cancelled before saving or changing crops.
+New crops are stored only in this block's JSON, not in asset metadata.
+
 Saving adds a validated `crop` rectangle to the corresponding **Smart Crops**
 entry, including `x`, `y`, `width`, `height`, `sourceWidth`, and `sourceHeight`.
 Use **Save image crops**, then wait for autosave. **Revert to delivered crop**
@@ -193,11 +200,12 @@ color. Leave a field blank to use the viewer default. Overrides are saved under
 `styles` in the same JSON and scoped to the individual video.
 Click a color swatch to open its Spectrum picker: saturation/brightness area,
 hue slider, and opacity slider. Exact CSS values remain editable in the text field.
-Control-bar and play-button sizes use horizontal Spectrum sliders without
-duplicate text fields. Saved `em`, `rem`, `px`, or `%` units and exact values
+Control-bar size, play-button size, and play-button corner radius use horizontal
+Spectrum sliders without duplicate text fields. Saved `em`, `rem`, `px`, or `%` units and exact values
 are preserved until a slider is adjusted.
-Play-button shape uses a Tall-to-Wide slider with a live shape preview instead
-of a raw aspect-ratio field. It ranges from 1:4 to 4:1 in 0.25 ratio increments.
+Play-button shape uses a Tall-to-Wide slider with a live ratio readout instead
+of a raw aspect-ratio field or button preview.
+It ranges from 1:4 to 4:1 in 0.25 ratio increments.
 Existing ratios are preserved until adjusted.
 Each slider's **Reset** button removes its override and restores the viewer default.
 See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.

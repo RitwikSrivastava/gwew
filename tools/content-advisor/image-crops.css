@@ -9,6 +9,52 @@
   display: none;
 }
 
+.image-crop-editor sp-number-field,
+.image-crop-editor sp-textfield,
+.image-crop-editor sp-picker {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.image-crop-editor .image-crop-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.image-crop-editor .image-crop-picker-row sp-picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.image-crop-editor .image-crop-picker-row sp-button {
+  flex: none;
+  min-width: 36px;
+}
+
+.image-crop-editor .image-crop-new {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--spectrum-gray-300, #ddd);
+  border-radius: 8px;
+}
+
+.image-crop-editor .image-crop-new[hidden] {
+  display: none;
+}
+
+.image-crop-editor .image-crop-name-field {
+  grid-column: 1 / -1;
+}
+
+.image-crop-editor .image-crop-new-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .image-crop-editor .image-crop-stage {
   position: relative;
   width: 100%;
@@ -51,9 +97,4 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
-}
-
-.image-crop-editor sp-number-field,
-.image-crop-editor sp-picker {
-  width: 100%;
 }

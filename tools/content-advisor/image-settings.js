@@ -37,9 +37,8 @@ export default function mountImageSettings(section, onChange) {
   const changed = () => { onChange(); };
   const fitting = node('fieldset', '', { class: 'image-settings-display image-settings-fitting' });
   const fitId = `image-container-fit-${crypto.randomUUID()}`;
-  const fitHelp = node('p', 'Fit and Fill use the page layout, not delivery dimensions. With automatic height, both look the same. The preview demonstrates the choice in its own frame.', { id: `${fitId}-help` });
   const fitControls = [];
-  fitting.append(node('legend', 'Inside the container'), fitHelp);
+  fitting.append(node('legend', 'Inside the container'));
   [['contain', 'Fit inside container', 'Show the entire crop; leave space if needed.'],
     ['cover', 'Fill container', 'Fill the frame; trim the crop further if needed.']]
     .forEach(([value, label, description]) => {
@@ -49,7 +48,6 @@ export default function mountImageSettings(section, onChange) {
         name: fitId,
         value,
         'data-container-fit': value,
-        'aria-describedby': `${fitId}-help`,
       });
       const text = node('span');
       text.append(node('strong', label), node('span', description));

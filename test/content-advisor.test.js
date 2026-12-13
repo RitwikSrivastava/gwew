@@ -1,4 +1,6 @@
-import { imageHtml, resolveImageSelection, selectedDeliveryUrl } from '../tools/content-advisor/selection.js';
+import {
+  imageHtml, resolveAssetSelection, resolveImageSelection, selectedDeliveryUrl,
+} from '../tools/content-advisor/selection.js';
 import mountPanel from '../tools/content-advisor/panel.js';
 import loadRepositoryConfig from '../tools/content-advisor/config.js';
 import { decorateDmImages } from '../scripts/dm-images.js';
@@ -7,6 +9,9 @@ import decorateCards from '../blocks/cards/cards.js';
 import decorateColumns from '../blocks/columns/columns.js';
 import { discoverSmartCrops, selectedDmImage, withCropMetadata } from '../tools/content-advisor/smart-crops.js';
 import { readSmartCrops } from '../scripts/smart-crops.js';
+import { readVideoConfig, validateVideoConfig, videoViewerParams } from '../scripts/video-config.js';
+import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
+import decorateVideo from '../blocks/dm-video/dm-video.js';
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const rejects = async (run, message) => {
@@ -71,6 +76,30 @@ try {
   )));
   assert(config.assetOrigin === 'delivery-site.adobeaemcloud.com' && config.approvedOnly, 'Site overrides org; force approved');
   assert(config.insertAsLink, 'Link site setting selects plain URL insertion');
+  const siteSettings = {
+    data: [
+      { key: 'aem.repositoryId', value: 'author-site.adobeaemcloud.com' },
+      { key: 'aem.asset.dm.delivery', value: 'on' },
+      { key: 'aem.assets.image.type', value: 'link' },
+    ],
+  };
+  const siteOnlyConfig = await loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => (
+    url.endsWith('/org/') ? new Response('', { status: 403 }) : Response.json(siteSettings)
+  ));
+  assert(
+    siteOnlyConfig.assetOrigin === 'delivery-site.adobeaemcloud.com'
+      && siteOnlyConfig.insertAsLink && siteOnlyConfig.approvedOnly,
+    'Denied optional organization configuration does not block authorized site settings',
+  );
+  await rejects(() => loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => (
+    url.endsWith('/org/') ? Response.json(siteSettings) : new Response('', { status: 403 })
+  )), 'Site configuration access denial remains fatal even when organization settings are readable');
+  await Promise.all([401, 503].map((status) => rejects(
+    () => loadRepositoryConfig({ org: 'org', site: 'site' }, async (url) => (
+      url.endsWith('/org/') ? new Response('', { status }) : Response.json(siteSettings)
+    )),
+    'Organization authentication and service failures are not swallowed',
+  )));
   const legacyConfig = await loadRepositoryConfig({ org: 'org', site: 'site' }, async () => new Response(JSON.stringify({
     ':type': 'multi-sheet',
     ':names': ['settings'],
@@ -377,6 +406,586 @@ try {
   assert(!genericPicture.querySelector('source') && genericPicture.querySelector('img').src === genericHref, 'Unknown delivery services are not assigned unsupported width commands');
   passed.push('Responsive ratio matching, exact viewport boundaries, width-only fallback, presets and API-specific URL commands');
 
+  const videoHref = 'https://delivery-example.adobeaemcloud.com/adobe/assets/urn:aaid:aem:video-test/play';
+  const videoAsset = {
+    'repo:id': 'urn:aaid:aem:video-test',
+    'repo:name': 'sample.mp4',
+    'dc:format': 'video/mp4',
+  };
+  const resolvedVideo = resolveAssetSelection(videoAsset, { ...config, tierType: 'delivery' });
+  assert(resolvedVideo.isVideo && !resolvedVideo.isImage && resolvedVideo.href === videoHref.replace('delivery-example', 'delivery-site'), 'Video selection uses the configured delivery host and /play, not an image URL');
+  await rejects(() => resolveAssetSelection(videoAsset, config), 'Video also requires author-tier delivery approval');
+  await rejects(() => resolveImageSelection(videoAsset, { ...config, tierType: 'delivery' }), 'Image-only resolver stays image-only');
+  const viewerConfig = validateVideoConfig({
+    autoplay: true,
+    muted: true,
+    loop: true,
+    controls: false,
+    transition: 'slide,-1,0.3',
+    captionsLang: 'en',
+    captions: [{
+      src: 'https://captions.example.com/english.vtt?version=2',
+      label: 'English <not markup>',
+      language: 'en',
+      kind: 'captions',
+      default: true,
+    }],
+    styles: {
+      '--dm-control-bar-bg': 'rgba(20, 30, 40, 0.8)',
+      '--dm-accent-color': '#ff6600',
+      '--dm-icon-color': 'white',
+      '--dm-big-play-bg': 'transparent',
+      '--dm-progress-rail-bg': 'hsl(220, 20%, 30%)',
+      '--dm-control-bar-scale': '1.2em',
+      '--dm-border-color': '#fff',
+      '--dm-big-play-border-radius': '0',
+      '--dm-big-play-aspect-ratio': '16/9',
+      '--dm-big-play-scale': '1.5rem',
+      '--a11y-slider-track-color': '#7e96ab',
+    },
+  });
+  const viewerParams = videoViewerParams(videoHref, viewerConfig);
+  assert(viewerParams.autoplay && !viewerParams.controls
+    && viewerParams.language === 'en'
+    && viewerParams.sources.DASH === videoHref.replace('/play', '/manifest.mpd')
+    && viewerParams.sources.HLS === videoHref.replace('/play', '/manifest.m3u8')
+    && viewerParams.posterimage === videoHref.replace('/play', '/as/thumbnail.jpeg?preferwebp=true')
+    && Array.isArray(viewerParams.captions), 'Embed API receives normalized playback/layout keys, caption objects, language, and asset manifests');
+  assert(
+    !('styles' in viewerParams) && !('isletterboxed' in viewerParams)
+    && !('isLetterBoxed' in validateVideoConfig({ isLetterBoxed: false })),
+    'CSS styles are not viewer parameters and retired letterbox settings do not break older content',
+  );
+  await Promise.all([
+    null, [], 'color:red', { '--unknown': 'red' }, { color: 'red' },
+    { '--dm-accent-color': 'url(https://example.com/a.svg)' },
+    { '--dm-accent-color': 'red; background: url(https://example.com)' },
+    { '--dm-accent-color': 'var(--site-color)' },
+    { '--dm-icon-color': 123 }, { '--dm-icon-color': 'not-a-color' },
+    { '--dm-control-bar-scale': '-1em' }, { '--dm-big-play-scale': '0px' },
+    { '--dm-big-play-border-radius': 'calc(1px + 2px)' },
+    { '--dm-big-play-aspect-ratio': '16/0' },
+  ].map((styles) => rejects(() => validateVideoConfig({ styles }), 'Invalid CSS names, values, and declarations are rejected')));
+  await rejects(() => validateVideoConfig({ controls: 'false' }), 'String booleans are rejected');
+  await rejects(() => validateVideoConfig({ transition: 'slide,-2,0.3' }), 'Invalid transition delays are rejected');
+  await rejects(() => validateVideoConfig({ customcss: 'https://example.com/style.css' }), 'Unconfigured viewer options cannot bypass the UI');
+  await rejects(() => validateVideoConfig({
+    // eslint-disable-next-line no-script-url -- Rejected regression payload.
+    captions: [{ ...viewerConfig.captions[0], src: 'javascript:alert(1)' }],
+  }), 'Unsafe caption URL rejected');
+  await rejects(() => validateVideoConfig({
+    captions: [viewerConfig.captions[0], viewerConfig.captions[0]],
+  }), 'Multiple default tracks are rejected');
+  await rejects(() => videoViewerParams('https://untrusted.example/adobe/assets/urn:aaid:aem:test/play', {}), 'Untrusted viewer hosts rejected');
+  await rejects(() => videoViewerParams(`${videoHref}?controls=false`, {}), 'Query parameters cannot silently override JSON configuration');
+  const videoHtml = videoBlockHtml(videoHref, alt, viewerConfig);
+  fixture.innerHTML = videoHtml;
+  assert(readVideoConfig(fixture.firstElementChild).captions[0].label.includes('<not markup>')
+    && !fixture.querySelector('not'), 'Viewer Config is ordinary escaped JSON text');
+  decorateDmImages(fixture);
+  assert(fixture.querySelector('a') && !fixture.querySelector('img'), 'Shared image normalization leaves video URLs alone');
+  const appendHead = document.head.append.bind(document.head);
+  const originalViewers = window.dmviewers;
+  const embeds = [];
+  const loaderRequests = [];
+  let failedLoader = false;
+  let failedInit = false;
+  let pauseInit = false;
+  let finishInit;
+  let disposedPlayers = 0;
+  class MockVideoViewer {
+    constructor(options) {
+      this.options = options;
+      embeds.push(options);
+    }
+
+    async init() {
+      if (failedInit) throw new Error('Viewer initialization failed');
+      if (!this.options.params.controls) {
+        throw new TypeError("Cannot read properties of undefined (reading 'progressControl')");
+      }
+      const video = document.createElement('video');
+      video.className = 'video-js';
+      video.controls = this.options.params.controls;
+      document.getElementById(this.options.containerId).replaceChildren(video);
+      if (pauseInit) await new Promise((resolve) => { finishInit = resolve; });
+      return {
+        player: { controls(value) { video.controls = value; } },
+        dispose() { video.remove(); disposedPlayers += 1; },
+      };
+    }
+  }
+  document.head.append = (...elements) => {
+    elements.forEach((element) => {
+      if (element.tagName !== 'SCRIPT' || !element.src.endsWith('/DMVideoViewer.js')) {
+        appendHead(element);
+        return;
+      }
+      loaderRequests.push(element.src);
+      window.dmviewers = { VideoViewer: MockVideoViewer };
+      queueMicrotask(() => (failedLoader ? element.onerror() : element.onload()));
+    });
+  };
+  try {
+    const firstVideoBlock = fixture.firstElementChild;
+    const secondVideoBlock = new DOMParser().parseFromString(videoBlockHtml(videoHref, alt, {
+      ...viewerConfig, controls: true, styles: { '--dm-accent-color': '#00ff00' },
+    }), 'text/html').body.firstElementChild;
+    fixture.append(secondVideoBlock);
+    await Promise.all([decorateVideo(firstVideoBlock), decorateVideo(secondVideoBlock)]);
+    const viewerStyles = document.createElement('style');
+    viewerStyles.textContent = '.video-js { --dm-accent-color: #fff; --dm-control-bar-scale: 1em; }';
+    fixture.append(viewerStyles);
+    const containers = [...fixture.querySelectorAll('.dm-video-player')];
+    assert(
+      !fixture.querySelector('iframe') && fixture.querySelectorAll('video').length === 2
+      && containers[0].id !== containers[1].id
+      && embeds.every((embed) => document.getElementById(embed.containerId)),
+      'Concurrent videos use the direct embed constructor with distinct inline containers, not iframes',
+    );
+    assert(loaderRequests.length === 1
+      && loaderRequests[0] === 'https://delivery-example.adobeaemcloud.com/adobe/assets/urn:aaid:aem:dmviewers-html5/as/DMVideoViewer.js'
+      && embeds[0].params.sources.DASH === viewerParams.sources.DASH
+      && embeds[0].params.posterimage === viewerParams.posterimage
+      && embeds[0].params.captions[0].language === 'en'
+      && embeds[0].params.muted && embeds[0].params.controls
+      && containers[0].getAttribute('aria-label') === alt
+      && JSON.parse(containers[0].dataset.viewerConfig).muted
+      && !fixture.textContent.includes('Viewer Config'), 'One shared delivery loader receives media URLs derived from /play and options from saved JSON');
+    assert(
+      !containers[0].querySelector('video').controls
+      && containers[1].querySelector('video').controls
+      && !JSON.parse(containers[0].dataset.viewerConfig).controls,
+      'Controls initialize before the hosted viewer accesses them, then the saved visibility applies independently to each player',
+    );
+    assert(
+      getComputedStyle(containers[0].querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#ff6600'
+      && getComputedStyle(containers[1].querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#00ff00'
+      && getComputedStyle(containers[1].querySelector('.video-js')).getPropertyValue('--dm-control-bar-scale').trim() === '1em'
+      && getComputedStyle(containers[0].querySelector('.video-js')).getPropertyValue('--dm-big-play-aspect-ratio').trim() === '16/9',
+      'Saved theme overrides reach the actual player and remain isolated between concurrent videos',
+    );
+    const laterPlayerElement = document.createElement('div');
+    laterPlayerElement.className = 'video-js';
+    containers[0].append(laterPlayerElement);
+    assert(
+      getComputedStyle(laterPlayerElement).getPropertyValue('--dm-accent-color').trim() === '#ff6600',
+      'Instance-scoped styles also apply to viewer elements created after initialization',
+    );
+    fixture.replaceChildren();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    assert(disposedPlayers === 2, 'Removing inline players disposes viewer resources');
+
+    const detachedVideo = new DOMParser().parseFromString(videoHtml, 'text/html').body.firstElementChild;
+    detachedVideo.remove();
+    const embedsBeforeMount = embeds.length;
+    await decorateVideo(detachedVideo);
+    assert(embeds.length === embedsBeforeMount, 'Detached EW decoration does not initialize before mounting or block replacement');
+    fixture.append(detachedVideo);
+    await detachedVideo.querySelector('.dm-video-player').ready;
+    assert(
+      detachedVideo.querySelector('video') && !detachedVideo.querySelector('video').controls
+      && getComputedStyle(detachedVideo.querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#ff6600',
+      'Mounting an EW-decorated replacement initializes the viewer with its saved configuration',
+    );
+    fixture.replaceChildren();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    assert(disposedPlayers === 3, 'Removing a deferred replacement disposes its player');
+
+    const retryHtml = videoBlockHtml(videoHref.replace('delivery-example', 'delivery-retry'), alt, {});
+    failedLoader = true;
+    fixture.innerHTML = retryHtml;
+    await decorateVideo(fixture.firstElementChild);
+    assert(fixture.querySelector('[role="alert"]'), 'Delivery loader failures are visible');
+    failedLoader = false;
+    fixture.innerHTML = retryHtml;
+    await decorateVideo(fixture.firstElementChild);
+    assert(fixture.querySelector('video') && loaderRequests.length === 3, 'A failed loader is retried rather than cached permanently');
+    failedInit = true;
+    fixture.innerHTML = videoHtml;
+    await decorateVideo(fixture.firstElementChild);
+    assert(fixture.querySelector('[role="alert"]'), 'Embed initialization failures are visible');
+    failedInit = false;
+    pauseInit = true;
+    fixture.innerHTML = videoHtml;
+    const lateInitialization = decorateVideo(fixture.firstElementChild);
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    assert(
+      getComputedStyle(fixture.querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#ff6600',
+      'Appearance applies while viewer initialization is still pending',
+    );
+    const disposedBeforeRemoval = disposedPlayers;
+    fixture.replaceChildren();
+    finishInit();
+    await lateInitialization;
+    assert(disposedPlayers === disposedBeforeRemoval + 1, 'A viewer removed during initialization is disposed when initialization finishes');
+  } finally {
+    document.head.append = appendHead;
+    window.dmviewers = originalViewers;
+  }
+  fixture.innerHTML = '<div class="dm-video wide" data-block-index="97">'
+    + '<div><div>Video</div><div>Old</div></div></div>';
+  const videoSnapshot = {
+    editable: true,
+    selection: { blockIndex: 0 },
+    html: fixture.innerHTML,
+  };
+  assert(selectedDmVideo(videoSnapshot)?.classList.contains('wide'), 'Video destination uses EW block ordinal');
+  const authoredVideoBlock = selectedDmVideo(videoSnapshot);
+  const replacementVideo = videoBlockHtml(videoHref, alt, viewerConfig, authoredVideoBlock);
+  fixture.innerHTML = replacementVideo;
+  const clearedVideo = videoBlockHtml(videoHref, alt, {}, fixture.firstElementChild);
+  fixture.innerHTML = clearedVideo;
+  assert(!fixture.querySelector('[data-block-index]') && fixture.querySelector('.wide')
+    && fixture.firstElementChild.children.length === 2
+    && readVideoConfig(fixture.firstElementChild).captions.length === 0, 'Replacing a video retains variants and clears old configuration without duplicate rows');
+
+  fixture.innerHTML = '<p id="status"></p><div id="video-configurator" hidden></div><button id="select" disabled>Select</button>';
+  let videoSubscriber;
+  let videoInsertion;
+  let videoOptions;
+  const videoPanel = mountPanel({
+    root: fixture,
+    resolveSelection: (asset) => ({ href: videoHref, alt, isVideo: asset === videoAsset }),
+    actions: {
+      subscribeLiveDocument(callback) { videoSubscriber = callback; },
+      sendHTML(value, options) {
+        videoInsertion = value;
+        videoOptions = options;
+        return Promise.resolve({ ok: true });
+      },
+    },
+  });
+  videoSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
+  videoPanel.handleAssetSelection([videoAsset]);
+  assert(!fixture.querySelector('#video-configurator').hidden && !videoInsertion, 'Choosing a video reveals its configurator without inserting');
+  assert(!fixture.querySelector('[name="isLetterBoxed"]'), 'Letterbox is no longer an authoring option');
+  const viewerTabs = fixture.querySelector('sp-tabs');
+  await viewerTabs.updateComplete;
+  const appearanceTab = viewerTabs.querySelector('sp-tab[value="appearance"]');
+  const behaviorTab = viewerTabs.querySelector('sp-tab[value="behavior"]');
+  assert(
+    viewerTabs.selected === 'appearance'
+    && viewerTabs.querySelector('sp-tab-panel[value="appearance"]').selected
+    && !viewerTabs.querySelector('sp-tab-panel[value="behavior"]').selected,
+    'Viewer settings initially show Appearance and hide Behavior',
+  );
+  behaviorTab.click();
+  await viewerTabs.updateComplete;
+  const autoplayControl = fixture.querySelector('[name="autoplay"]');
+  await autoplayControl.updateComplete;
+  autoplayControl.shadowRoot.querySelector('input').click();
+  assert(autoplayControl.checked, 'Spectrum switch interaction updates its checked value');
+  fixture.querySelector('[name="muted"]').checked = true;
+  appearanceTab.click();
+  await viewerTabs.updateComplete;
+  const accentControl = fixture.querySelector('[name="--dm-accent-color"]');
+  await accentControl.updateComplete;
+  const accentInput = accentControl.shadowRoot.querySelector('input');
+  accentInput.value = '#123456';
+  accentInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  assert(
+    accentControl.closest('.video-color-field').querySelector('sp-swatch').color === '#123456',
+    'Color input changes update the Spectrum swatch',
+  );
+  const controlSizeSlider = fixture.querySelector('sp-slider[data-style="--dm-control-bar-scale"]');
+  const playSizeSlider = fixture.querySelector('sp-slider[data-style="--dm-big-play-scale"]');
+  const radiusSlider = fixture.querySelector('sp-slider[data-style="--dm-big-play-border-radius"]');
+  const shapeSlider = fixture.querySelector('sp-slider[data-style="--dm-big-play-aspect-ratio"]');
+  assert(
+    !fixture.querySelector('sp-textfield[name="--dm-control-bar-scale"], sp-textfield[name="--dm-big-play-scale"], sp-textfield[name="--dm-big-play-aspect-ratio"], sp-textfield[name="--dm-big-play-border-radius"]')
+    && !fixture.querySelector('.video-shape-preview, .video-play-shape'),
+    'Sizes, corner radius, and shape use sliders without raw text fields or a button preview',
+  );
+  const changeSlider = async (slider, value) => {
+    await slider.updateComplete;
+    const range = slider.shadowRoot.querySelector('input[type="range"]');
+    range.value = value;
+    range.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+  };
+  await shapeSlider.updateComplete;
+  const shapeRange = shapeSlider.shadowRoot.querySelector('input[type="range"]');
+  shapeRange.value = '0.25';
+  shapeRange.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  assert(
+    fixture.querySelector('.video-shape-ratio').textContent === '1:4',
+    'Shape ratio readout follows native slider input immediately, before the change event',
+  );
+  await shapeSlider.updateComplete;
+  assert(
+    shapeRange.value === '0.25',
+    'Ratio readout updates do not overwrite the native slider position during keyboard or drag input',
+  );
+  const accentSwatch = accentControl.closest('.video-color-field').querySelector('sp-swatch');
+  await accentSwatch.updateComplete;
+  accentSwatch.click();
+  const accentPicker = document.getElementById(accentSwatch.getAttribute('aria-controls'));
+  assert(
+    !accentPicker.hidden && accentSwatch.getAttribute('aria-expanded') === 'true',
+    'The color swatch opens an accessible interactive picker',
+  );
+  await changeSlider(accentPicker.querySelector('sp-slider'), '25');
+  assert(
+    accentControl.value === 'rgba(18, 52, 86, 0.25)',
+    'Opacity-only changes preserve exact authored RGB channels',
+  );
+  const colorArea = accentPicker.querySelector('sp-color-area');
+  colorArea.color = 'rgb(255, 0, 0)';
+  colorArea.dispatchEvent(new Event('change', { bubbles: true }));
+  await changeSlider(accentPicker.querySelector('sp-slider'), '25');
+  assert(
+    accentControl.value === 'rgba(255, 0, 0, 0.25)'
+    && accentSwatch.color === accentControl.value,
+    'Visual color selection and opacity synchronize the saved CSS value and swatch',
+  );
+  accentPicker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert(
+    accentPicker.hidden && accentSwatch.getAttribute('aria-expanded') === 'false',
+    'Escape closes the picker without discarding the chosen color',
+  );
+  await changeSlider(controlSizeSlider, '1.5');
+  await changeSlider(playSizeSlider, '2');
+  await changeSlider(shapeSlider, '1.25');
+  assert(
+    fixture.querySelector('.video-shape-ratio').textContent === '5:4'
+    && shapeSlider.getAriaHandleText(1.25) === '5 to 4',
+    'Changing the shape slider updates its visible and accessible ratio readouts',
+  );
+  await changeSlider(radiusSlider, '1.5');
+  behaviorTab.click();
+  await viewerTabs.updateComplete;
+  assert(
+    autoplayControl.checked && fixture.querySelector('[name="muted"]').checked
+    && accentControl.value === 'rgba(255, 0, 0, 0.25)'
+    && controlSizeSlider.value === 1.5 && shapeSlider.value === 1.25,
+    'Switching settings tabs preserves playback, colors, and slider drafts',
+  );
+  accentControl.value = 'not-a-color';
+  await videoPanel.handleSelection([videoAsset]);
+  assert(
+    !videoInsertion && viewerTabs.selected === 'appearance',
+    'Invalid appearance settings reveal their tab and prevent saving from Behavior',
+  );
+  accentControl.value = 'rgba(255, 0, 0, 0.25)';
+  fixture.querySelector('[name="effect"]').value = 'slide';
+  fixture.querySelector('[data-action="add-caption"]').click();
+  await videoPanel.handleSelection([videoAsset]);
+  assert(
+    !videoInsertion && viewerTabs.selected === 'behavior'
+    && fixture.querySelector('[name="src"]').invalid,
+    'Missing caption settings reveal Behavior instead of focusing an invisible control',
+  );
+  fixture.querySelector('[name="src"]').value = viewerConfig.captions[0].src;
+  fixture.querySelector('[name="language"]').value = 'en';
+  fixture.querySelector('[name="label"]').value = 'English';
+  appearanceTab.click();
+  await viewerTabs.updateComplete;
+  await videoPanel.handleSelection([videoAsset]);
+  const insertedVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
+    && readVideoConfig(insertedVideo).styles['--dm-accent-color'] === 'rgba(255, 0, 0, 0.25)'
+    && readVideoConfig(insertedVideo).styles['--dm-big-play-border-radius'] === '1.5em'
+    && readVideoConfig(insertedVideo).styles['--dm-control-bar-scale'] === '1.5em'
+    && readVideoConfig(insertedVideo).styles['--dm-big-play-scale'] === '2em'
+    && readVideoConfig(insertedVideo).styles['--dm-big-play-aspect-ratio'] === '1.25/1'
+    && !('--dm-icon-color' in readVideoConfig(insertedVideo).styles)
+    && readVideoConfig(insertedVideo).transition.startsWith('slide,')
+    && readVideoConfig(insertedVideo).captions[0].language === 'en'
+    && insertedVideo.querySelector('a').href === videoHref, 'New video insertion saves /play and UI-configured JSON together');
+  videoSubscriber({ ...videoSnapshot, html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"') });
+  videoPanel.handleAssetSelection([]);
+  videoPanel.handleAssetSelection([videoAsset]);
+  assert(fixture.querySelector('[name="loop"]').checked
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#ff6600'
+    && controlSizeSlider.value === 1.2 && playSizeSlider.value === 1.5 && radiusSlider.value === 0
+    && fixture.querySelector('[name="src"]').value === viewerConfig.captions[0].src, 'Reselecting the existing asset restores its saved configuration');
+  const preciseStyles = {
+    ...viewerConfig.styles,
+    '--dm-control-bar-scale': '96px',
+    '--dm-big-play-scale': '1.234567rem',
+    '--dm-big-play-aspect-ratio': '3/1.63332',
+    '--dm-big-play-border-radius': '50%',
+  };
+  videoSubscriber({
+    ...videoSnapshot,
+    html: videoBlockHtml(videoHref, alt, { ...viewerConfig, styles: preciseStyles })
+      .replace('class="dm-video"', 'class="dm-video" data-block-index="97"'),
+  });
+  await videoPanel.handleSelection([videoAsset]);
+  const preciseVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(preciseVideo).styles['--dm-control-bar-scale'] === '96px'
+    && readVideoConfig(preciseVideo).styles['--dm-big-play-scale'] === '1.234567rem'
+    && readVideoConfig(preciseVideo).styles['--dm-big-play-aspect-ratio'] === '3/1.63332'
+    && readVideoConfig(preciseVideo).styles['--dm-big-play-border-radius'] === '50%'
+    && controlSizeSlider.max >= 96,
+    'Untouched sliders preserve exact saved units, ratios, precision, and values outside the default range',
+  );
+  await changeSlider(controlSizeSlider, '25');
+  await changeSlider(radiusSlider, '75');
+  fixture.querySelector('[name="loop"]').checked = false;
+  fixture.querySelector('[name="--dm-accent-color"]').value = '';
+  await videoPanel.handleSelection([videoAsset]);
+  assert(
+    videoOptions.replace && videoOptions.expected.blockIndex === 0
+    && !readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).loop
+    && readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles['--dm-control-bar-scale'] === '25px'
+    && readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles['--dm-big-play-border-radius'] === '75%'
+    && !('--dm-accent-color' in readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles),
+    'Existing DM Video replacement is guarded, saves edited options, and clears blank style overrides',
+  );
+  fixture.querySelector('[data-reset-style="--dm-control-bar-scale"]').click();
+  fixture.querySelector('[data-reset-style="--dm-big-play-aspect-ratio"]').click();
+  fixture.querySelector('[data-reset-style="--dm-big-play-border-radius"]').click();
+  await videoPanel.handleSelection([videoAsset]);
+  const resetVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    !('--dm-control-bar-scale' in readVideoConfig(resetVideo).styles)
+    && !('--dm-big-play-aspect-ratio' in readVideoConfig(resetVideo).styles)
+    && !('--dm-big-play-border-radius' in readVideoConfig(resetVideo).styles)
+    && readVideoConfig(resetVideo).styles['--dm-big-play-scale'] === '1.234567rem'
+    && controlSizeSlider.value === 1,
+    'Reset restores viewer defaults by removing only the selected slider overrides',
+  );
+  videoSubscriber({
+    ...videoSnapshot,
+    html: videoBlockHtml(videoHref, alt, {
+      styles: { '--dm-big-play-aspect-ratio': '8/1' },
+    }).replace('class="dm-video"', 'class="dm-video" data-block-index="97"'),
+  });
+  await videoPanel.handleSelection([videoAsset]);
+  const customShape = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(customShape).styles['--dm-big-play-aspect-ratio'] === '8/1',
+    'An untouched legacy shape outside the new slider range is not overwritten',
+  );
+  await changeSlider(shapeSlider, '3.75');
+  await videoPanel.handleSelection([videoAsset]);
+  const boundedShape = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(boundedShape).styles['--dm-big-play-aspect-ratio'] === '3.75/1'
+    && shapeSlider.min === 0.25 && shapeSlider.max === 4,
+    'Editing a legacy shape still uses the fixed 1:4 to 4:1 quarter-step slider range',
+  );
+  videoInsertion = undefined;
+  videoSubscriber({ ...videoSnapshot, editable: false });
+  await videoPanel.handleSelection([videoAsset]);
+  assert(!videoInsertion && fixture.querySelector('[role="alert"]'), 'Read-only documents reject video insertion');
+  videoSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
+  videoPanel.handleAssetSelection([documentedAsset]);
+  assert(fixture.querySelector('#video-configurator').hidden, 'Image selection hides the video configurator');
+  passed.push('Video URL resolution, configuration UI, captions, validation, new insertion, guarded reconfiguration and rendering');
+
+  fixture.innerHTML = '<p id="status"></p><div id="selector"></div>'
+    + '<section id="video-configurator" hidden></section>'
+    + '<button id="choose-asset" hidden>Choose another asset</button><button id="select" disabled>Select</button>';
+  const firstLayoutVideo = replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"');
+  const otherVideoHref = videoHref.replace('video-test', 'other-video');
+  const otherLayoutVideo = videoBlockHtml(otherVideoHref, 'Other video', {
+    muted: true, styles: { '--dm-accent-color': '#123456' },
+  }).replace('class="dm-video"', 'class="dm-video" data-block-index="98"');
+  const layoutSnapshot = {
+    html: firstLayoutVideo + otherLayoutVideo,
+    editable: true,
+    selection: { blockIndex: 0 },
+  };
+  let layoutSubscriber;
+  let assetResolutions = 0;
+  let rejectVideoUpdate = false;
+  const layoutUpdates = [];
+  const layoutPanel = mountPanel({
+    root: fixture,
+    resolveSelection: () => {
+      assetResolutions += 1;
+      return { href: videoHref, alt, isVideo: true };
+    },
+    actions: {
+      subscribeLiveDocument(callback) { layoutSubscriber = callback; },
+      sendHTML(htmlValue, options) {
+        layoutUpdates.push({ html: htmlValue, ...options });
+        return Promise.resolve(rejectVideoUpdate ? { ok: false, error: 'conflict' } : { ok: true });
+      },
+    },
+  });
+  layoutSubscriber({ ...layoutSnapshot, selection: { blockIndex: null } });
+  layoutPanel.handleAssetSelection([documentedAsset]);
+  layoutSubscriber(layoutSnapshot);
+  assert(
+    fixture.querySelector('#selector').hidden && !fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#video-configurator').classList.contains('editing')
+    && fixture.querySelector('#select').textContent === 'Update video'
+    && !fixture.querySelector('#select').disabled
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#ff6600',
+    'Layout selection replaces the asset browser with saved video settings without selecting an asset',
+  );
+  layoutPanel.handleAssetSelection([]);
+  fixture.querySelector('[name="loop"]').checked = false;
+  fixture.querySelector('[name="--dm-accent-color"]').value = '#654321';
+  const updatedLayoutSnapshot = { ...layoutSnapshot, html: `${layoutSnapshot.html}<p>Unrelated edit</p>` };
+  layoutSubscriber(updatedLayoutSnapshot);
+  assert(
+    !fixture.querySelector('[name="loop"]').checked
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#654321',
+    'Repeated selection and unrelated document updates preserve unsaved configurator edits',
+  );
+  await layoutPanel.handleSelection([]);
+  const savedLayoutVideo = new DOMParser().parseFromString(layoutUpdates[0].html, 'text/html').querySelector('.dm-video');
+  assert(
+    assetResolutions === 0 && layoutUpdates.length === 1 && layoutUpdates[0].replace
+    && layoutUpdates[0].expected.html === updatedLayoutSnapshot.html
+    && layoutUpdates[0].expected.blockIndex === 0
+    && savedLayoutVideo.querySelector('a').href === videoHref
+    && readVideoConfig(savedLayoutVideo).styles['--dm-accent-color'] === '#654321',
+    'Updating a selected Layout video preserves its asset and uses guarded replacement, not CA resolution',
+  );
+  const secondLayoutSnapshot = { ...layoutSnapshot, selection: { blockIndex: 1 } };
+  layoutSubscriber(secondLayoutSnapshot);
+  assert(fixture.querySelector('[name="--dm-accent-color"]').value === '#123456'
+    && !fixture.querySelector('[name="loop"]').checked, 'Selecting another video loads that block rather than the previous draft');
+  layoutSubscriber({ ...secondLayoutSnapshot, editable: false });
+  await layoutPanel.handleSelection([]);
+  assert(
+    fixture.querySelector('#select').disabled && layoutUpdates.length === 1,
+    'Read-only Layout selection cannot update an existing video',
+  );
+  layoutSubscriber(secondLayoutSnapshot);
+  fixture.querySelector('#choose-asset').click();
+  assert(!fixture.querySelector('#selector').hidden && fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#select').disabled, 'Choose another asset opens the picker and clears stale asset selections');
+  layoutPanel.handleAssetSelection([videoAsset]);
+  fixture.querySelector('#choose-asset').click();
+  assert(
+    fixture.querySelector('#selector').hidden
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#123456',
+    'Back to video settings restores the selected block without replacing its asset',
+  );
+  fixture.querySelector('#choose-asset').click();
+  layoutPanel.handleAssetSelection([videoAsset]);
+  await layoutPanel.handleSelection([videoAsset]);
+  assert(
+    assetResolutions === 1 && layoutUpdates[1].expected.blockIndex === 1
+    && new DOMParser().parseFromString(layoutUpdates[1].html, 'text/html').querySelector('a').href === videoHref,
+    'Choosing a different asset still replaces the selected video through normal approval resolution',
+  );
+  layoutSubscriber({ ...layoutSnapshot, selection: { blockIndex: null } });
+  assert(
+    !fixture.querySelector('#selector').hidden && fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#choose-asset').hidden && fixture.querySelector('#select').disabled,
+    'Leaving a video block restores the picker without leaving a stale update action enabled',
+  );
+  layoutSubscriber({ ...layoutSnapshot, html: firstLayoutVideo.replace(videoHref, 'https://untrusted.example/play') });
+  assert(fixture.querySelector('#status').getAttribute('role') === 'alert'
+    && fixture.querySelector('#select').disabled, 'Invalid saved video URLs do not enable direct updates');
+  layoutSubscriber(layoutSnapshot);
+  rejectVideoUpdate = true;
+  await layoutPanel.handleSelection([]);
+  assert(
+    fixture.querySelector('#status').textContent.includes('could not confirm')
+    && fixture.querySelector('#status').textContent.includes('conflict'),
+    'A rejected guarded video update is reported rather than silently treated as a save',
+  );
+  passed.push('Layout-selected video editing, draft preservation, block switching, picker navigation, and guarded updates');
+
   /* eslint-disable import/no-unresolved -- Exercise the same hosted modules as EW. */
   const [{ getSchema, aem2doc, doc2aem }, { DOMParser: ProseParser, Y }] = await Promise.all([
     import('https://da.live/deps/da-parser/dist/index.js'),
@@ -415,6 +1024,22 @@ try {
   assert(storedBlock && readSmartCrops(storedBlock)[1].aspectRatio.width === 4, 'Crop metadata survives official EW save/load serialization');
   assert(storedBlock.querySelector('a').getAttribute('href') === crop, 'Image URL stays associated with its crop list after serialization');
   cropDoc.destroy();
+  const manualCropDoc = new Y.Doc();
+  const manualCropHtml = withCropMetadata(selectedDmImage(snapshot), html, [{
+    ...crops[0],
+    crop: {
+      x: 100, y: 50, width: 300, height: 300, sourceWidth: 741, sourceHeight: 414,
+    },
+  }]);
+  aem2doc(`<body><main><div>${manualCropHtml}</div></main></body>`, manualCropDoc);
+  const manualCropBlock = new DOMParser().parseFromString(doc2aem(manualCropDoc), 'text/html').querySelector('.dm-image');
+  const storedRectangle = readSmartCrops(manualCropBlock)[0].crop;
+  assert(
+    storedRectangle.x === 100 && storedRectangle.y === 50
+    && storedRectangle.width === 300 && storedRectangle.sourceWidth === 741,
+    'Edited crop coordinates and source dimensions survive the official EW/DA serialization roundtrip',
+  );
+  manualCropDoc.destroy();
   const cropLinkDoc = new Y.Doc();
   const linkMetadataHtml = withCropMetadata(selectedDmImage(snapshot), linkHtml, crops);
   aem2doc(`<body><main><div>${linkMetadataHtml}</div></main></body>`, cropLinkDoc);
@@ -422,6 +1047,14 @@ try {
   assert(readSmartCrops(storedCropLink.querySelector('.dm-image')).length === 3
     && !storedCropLink.querySelector('[data-edit-as]'), 'Link mode also preserves per-image metadata without forcing image semantics');
   cropLinkDoc.destroy();
+  const videoDoc = new Y.Doc();
+  aem2doc(`<body><main><div>${videoHtml}</div></main></body>`, videoDoc);
+  const storedVideo = new DOMParser().parseFromString(doc2aem(videoDoc), 'text/html').querySelector('.dm-video');
+  assert(storedVideo.querySelector('a').getAttribute('href') === videoHref
+    && readVideoConfig(storedVideo).styles['--dm-accent-color'] === '#ff6600'
+    && readVideoConfig(storedVideo).captions[0].label === viewerConfig.captions[0].label
+    && readVideoConfig(storedVideo).transition === viewerConfig.transition, 'Video URL and viewer/caption JSON survive the official EW/DA serialization roundtrip');
+  videoDoc.destroy();
   passed.push('Official EW schema and DA serialization roundtrip (hosted dependencies)');
 
   const frame = document.createElement('iframe');
@@ -511,6 +1144,7 @@ try {
   assert(props.selectionType === 'single' && props.hideRepositorySwitcher, 'Controlled single selection');
   assert(props.noWrap === true && props.rail === false, 'CA uses the non-dialog renderer instead of the SDK focus-containing dialog');
   assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('approved') && field.readOnly)), 'Approved-only filter enabled');
+  assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('video/*'))), 'Selector includes videos alongside images');
   const asset = {
     'repo:id': 'urn:aaid:aem:test',
     'repo:name': 'image.jpg',
@@ -574,6 +1208,11 @@ try {
     action: 'liveDocument', ...snapshot,
   });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
+  childDoc.querySelector('#choose-asset').click();
+  props.handleAssetSelection([{
+    ...asset,
+    selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Tall', modifiers: ['width=450'] }],
+  }]);
   childDoc.querySelector('#select').click();
   await new Promise((resolve, reject) => {
     const deadline = Date.now() + 5000;
@@ -590,6 +1229,72 @@ try {
   assert(insertions.length === 3 && insertions[2].replace
     && insertions[2].html.includes('Smart Crops') && insertions[2].html.includes('smartcrop=Tall')
     && insertions[2].expected.html === snapshot.html, 'Full plugin and real SDK save selected rendition plus discovered metadata in one guarded replacement');
+  channel.port1.postMessage({
+    action: 'liveDocument',
+    editable: true,
+    selection: { blockIndex: null },
+    html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"'),
+  });
+  channel.port1.postMessage({ action: 'liveSelection', selection: { blockIndex: 0 } });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert(
+    !childDoc.querySelector('#video-configurator').hidden && childDoc.querySelector('#selector').hidden
+    && childDoc.querySelector('[name="autoplay"]').checked
+    && childDoc.querySelector('#select').textContent === 'Update video'
+    && childDoc.querySelector('#video-configurator').getBoundingClientRect().height > child.innerHeight * 0.8,
+    'Real EW SDK live selection opens the full-height configurator without any CA asset selection',
+  );
+  const liveViewerTabs = childDoc.querySelector('sp-tabs');
+  const checkViewerLayout = async (width, tab) => {
+    frame.style.width = `${width}px`;
+    frame.getBoundingClientRect();
+    childDoc.querySelector(`sp-tab[value="${tab}"]`).click();
+    await liveViewerTabs.updateComplete;
+    const activePanel = childDoc.querySelector(`sp-tab-panel[value="${tab}"]`);
+    const cards = [...activePanel.children].map((card) => card.getBoundingClientRect());
+    assert(
+      cards.every((card, index) => !index
+      || (Math.abs(card.left - cards[index - 1].left) < 1
+        && card.top >= cards[index - 1].bottom)),
+      'Settings groups stack vertically rather than sharing a horizontal flex row',
+    );
+    const scrollingPanel = childDoc.querySelector('#video-configurator');
+    assert(
+      scrollingPanel.scrollWidth <= scrollingPanel.clientWidth
+      && cards.every((card) => card.right <= child.innerWidth),
+      'Both settings tabs fit narrow and wide panels without horizontal scrolling',
+    );
+  };
+  await checkViewerLayout(320, 'behavior');
+  await checkViewerLayout(320, 'appearance');
+  await checkViewerLayout(900, 'behavior');
+  await checkViewerLayout(900, 'appearance');
+  childDoc.querySelector('[name="loop"]').checked = false;
+  childDoc.querySelector('#select').click();
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const timer = setInterval(() => {
+      if (childDoc.querySelector('#status').textContent.startsWith('DM Video updated')) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() > deadline) {
+        clearInterval(timer);
+        reject(new Error(`Video plugin insertion failed: ${childDoc.querySelector('#status').textContent}`));
+      }
+    }, 20);
+  });
+  const savedVideo = new DOMParser().parseFromString(insertions[3].html, 'text/html').querySelector('.dm-video');
+  assert(
+    insertions.length === 4 && insertions[3].replace
+      && !readVideoConfig(savedVideo).loop && readVideoConfig(savedVideo).captions.length === 1,
+    'Full plugin and real EW SDK save the configured video URL and caption JSON together',
+  );
+  channel.port1.postMessage({
+    action: 'liveSelection', selection: { blockIndex: null },
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert(!childDoc.querySelector('#selector').hidden && childDoc.querySelector('#video-configurator').hidden
+    && childDoc.querySelector('#select').disabled, 'Real EW SDK deselection returns to the picker without a stale insert');
   channel.port1.close();
   editor.remove();
   frame.remove();

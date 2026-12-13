@@ -3,7 +3,7 @@
 This EW library plugin wraps Adobe's hosted Content Advisor / Asset Selector.
 Unlike EW's current asset insertion resolver, it consumes the confirmed
 `selectedMedia` rendition instead of discarding it when constructing the URL.
-It replaces the earlier Image crops prototype; it does not create new crops,
+It replaces the earlier Image crops prototype; it does not create asset-level crops,
 register presets, or write to AEM Author.
 
 ## Configure
@@ -14,6 +14,10 @@ without `https://`). For an author repository, set `aem.asset.dm.delivery` to
 `aem.assets.prod.origin` and `aem.assets.prod.basepath` overrides are respected.
 The plugin reads DA organization/site configuration using the EW SDK's
 authenticated `daFetch`; site values override organization values.
+Organization defaults are optional: an org-config 403 is skipped when using
+accessible site settings. Site-config 403s and authentication/service errors
+still stop startup. Put all required asset settings in the site configuration
+when organization defaults cannot be read.
 Put these key/value settings in the **data** sheet. Its position does not matter;
 the **library** sheet contains panel definitions, not asset settings.
 Legacy configurations without a data sheet use their first sheet.
@@ -56,7 +60,7 @@ The editor and panel can be used side by side without forcing focus into CA.
 The EW panel remains open after CA's Select/completion event so it can be reused.
 Use EW's panel controls to dismiss it; CA's completion callback does not close EW.
 
-Only confirmed single-image selections are accepted. Upload and drag/drop
+Confirmed single-image and single-video selections are accepted. Upload and drag/drop
 insertion are not enabled. Invalid/unsupported rendition payloads are rejected
 visibly rather than silently reverting to the original image. For author-tier
 assets, the wrapper checks EW's delivery-approval metadata; the delivery tier itself
@@ -77,6 +81,10 @@ or store credentials. `sendHTML` insertion is unacknowledged by EW, so a "sent"
 message is not a persistence confirmation.
 
 ### Save available Smart Crops in DM Image
+
+Selecting an existing **DM Image** in Layout now opens its crop editor directly
+while CCA is open. Use the footer's asset-picker action to choose a replacement
+asset and run the discovery flow below.
 
 Put the cursor inside an existing **DM Image** block before clicking Select.
 The wrapper fetches the asset's public OpenAPI `/smartCrops` endpoint without
@@ -110,6 +118,42 @@ Other modifiers remain intact. No delivery discovery runs on published pages.
 Crop names do not imply viewport names, and crop dimensions are not breakpoints.
 See [DM Image](../../blocks/dm-image/README.md#responsive-selection) for details.
 
+### Edit image crops
+
+With CCA open, click a DM Image in Layout to select the block and open its editor.
+The Layout crop editor reads the asset's public OpenAPI `/metadata` endpoint.
+It combines the original image dimensions with the named crops' normalized
+positions and sizes. Choose **Crop** and drag/resize its preview rectangle
+or enter original-image pixels directly. Editing is freeform; the saved target
+aspect ratio still drives responsive selection.
+
+Click **+** at the far right of the crop selector to add a custom crop. Provide
+a unique name and positive whole-pixel target dimensions, then click **Add crop**.
+It starts with the selected rectangle, or the full image when no delivered crops
+exist. Adjust its rectangle and save the block normally.
+The addition form must be completed or cancelled before saving or changing crops.
+New crops are stored only in this block's JSON, not in asset metadata.
+
+Saving adds a validated `crop` rectangle to the corresponding **Smart Crops**
+entry, including `x`, `y`, `width`, `height`, `sourceWidth`, and `sourceHeight`.
+Use **Save image settings**, then wait for autosave. **Revert to delivered crop**
+removes the selected override and restores its delivered target dimensions,
+proportions when saved.
+The image URL and other crop entries remain associated with the same block.
+Reverting an edited crop restores its delivered named Smart Crop.
+These are block-local overrides, not writes to asset metadata.
+Before saving, the wrapper refreshes EW's document snapshot without discarding
+the crop draft for an unchanged block. Changes to the target or edit access
+cancel the save; EW still checks the exact document HTML before replacing it.
+
+DM Image's responsive ratio matching honors those overrides with
+`crop=x,y,width,height` URLs; unedited crops keep named delivery.
+Existing presets remain authoritative. Metadata load failures and invalid
+rectangles block saving rather than discarding existing crop configuration.
+Switching blocks during a metadata request cannot apply the previous image's
+response to the newly selected block. No editor or metadata requests run on
+published pages.
+
 `scripts/dm-images.js` converts editable image links and bare DM image URLs to
 pictures before block decoration. It preserves `data-image-*` instrumentation,
 removes backend-generated responsive sources that could override the selected rendition,
@@ -118,11 +162,111 @@ optimizer for DM URLs; ordinary images retain their existing optimization.
 DM Image adds its own responsive sources after normalization; those are marked
 so repeat normalization preserves them. Other blocks keep their existing behavior.
 
+### Transform and adjust an image
+
+Selecting DM Image opens **Image** first, with **Crops** as the second tab.
+One shared output preview sits above both tabs and shows the combined edits,
+identified by the selected crop's actual name. Crops is the original
+freeform editor: choose a crop, drag/resize its rectangle or edit visible pixel
+fields, add a crop with **+**, and revert delivered crops. There are no shape,
+lock, zoom or extra reframing controls. Image keeps flip/rotation, brightness,
+contrast, saturation, a **Black and white** toggle, blur, opacity and optional tint.
+Turning Black and white off restores the previous draft saturation (zero after
+reopening a saved monochrome image). Saturation changes keep the toggle in sync.
+Changes remain drafts across tabs. Crops shows the original image as a positioning
+canvas; the shared preview remains independent of the tabs and always shows the
+delivered result. **Fit inside container** and **Fill container** form one exclusive
+choice in Image. Fit shows the whole crop with space if necessary; Fill may trim
+it further. These use the component's existing layout through CSS `object-fit`,
+not new delivery ratios or size controls. With automatic height, both look the
+same. The preview demonstrates fitting inside its own frame; the page layout
+determines the final frame. No screen-size selectors are added.
+
+Previously saved fitting is preserved with a notice in Image. **Use crop proportions**
+removes only that fitting; **Reset image settings** removes it along with other image
+adjustments, and selects Fit inside container. Container fitting is saved as
+`containerFit: "contain"` or `"cover"` and never sent as an image delivery command.
+
+**Save image settings** atomically saves Smart Crops and an allowlisted
+**Image Config** JSON row. Configuration applies to all responsive sources.
+Neutral modifiers are omitted. Resetting image settings retains crop rectangles;
+individual adjustment resets are also available. Preset-driven images disable
+manual controls to avoid conflicting transformations. Different assets and preset
+renditions do not inherit old Image Config. Existing unconfigured images retain
+their original delivery behavior.
+
+The coordinate stage remains untransformed and uses original-image pixels.
+Previously saved crop locks remain readable but are cleared when the crop is
+edited with the restored freeform controls.
+DM background color, brand preset discovery and component text overlays are not
+part of this editor. See the [DM Image guide](../../blocks/dm-image/README.md#transform-and-adjust-in-cca)
+for configuration and delivery details.
+
+### Configure a video viewer
+
+Choose a video to reveal the **Video viewer** configurator below the selector.
+Set playback, layout, appearance, control-bar transition, and captions/subtitles, then click
+the same **Select** button. Highlighting a video does not insert it.
+The controls live in CCA (this repository's Custom Content Advisor wrapper),
+alongside Adobe's hosted CA; they do not require changes to Adobe's hosted picker.
+Settings use two Spectrum tabs: **Appearance** contains colors and sizing;
+**Behavior** contains playback/layout, control-bar transitions, and caption tracks.
+Switching tabs preserves unsaved settings. Saving includes both tabs, and
+validation opens the tab containing an invalid setting.
+
+The wrapper saves a **DM Video** block with the asset's
+`https://delivery-p...-e....adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play`
+link and a **Viewer Config** row containing JSON text. A selected DM Video is
+updated with guarded replacement; otherwise a new block is sent to the cursor.
+Do not select a DM Image as a video destination. Both asset types require
+delivery approval on author-tier repositories.
+
+With CCA open, select a DM Video block in EW Layout to open its saved
+configuration directly. The configurator replaces the asset browser; click
+**Update video** to save changes to that selected block without choosing the
+asset again. Repeated document notifications for the unchanged block preserve
+in-progress edits. Selecting a different block loads that block's settings.
+Read-only documents cannot be updated.
+
+Click **Choose another asset** to return to the asset browser and replace the
+selected video's asset; **Back to video settings** reloads its saved settings.
+Changing modes discards unsaved configuration edits. A different asset resets
+the controls to viewer defaults.
+Captions have an HTTPS WebVTT URL, label, language, kind, and optional default.
+Autoplay remains subject to browser policies. Overlays, chapters, arbitrary
+viewer parameters, custom delivery domains, and Scene7 videos are not included.
+**Viewer appearance** controls the viewer's supported CSS variables, including
+colors, control-bar/play-button sizes, play-button shape, and accessible slider
+color. Leave a field blank to use the viewer default. Overrides are saved under
+`styles` in the same JSON and scoped to the individual video.
+Click a color swatch to open its Spectrum picker: saturation/brightness area,
+hue slider, and opacity slider. Exact CSS values remain editable in the text field.
+Control-bar size, play-button size, and play-button corner radius use horizontal
+Spectrum sliders without duplicate text fields. Saved `em`, `rem`, `px`, or `%` units and exact values
+are preserved until a slider is adjusted.
+Play-button shape uses a Tall-to-Wide slider with a live ratio readout instead
+of a raw aspect-ratio field or button preview.
+It ranges from 1:4 to 4:1 in 0.25 ratio increments.
+Existing ratios are preserved until adjusted.
+Each slider's **Reset** button removes its override and restores the viewer default.
+See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.
+
 ## Local checks and limits
+
+The configurator and footer use locally served Spectrum Web Components.
+Only the required components are pinned in `devDependencies`; published video
+blocks do not import them. `tools/content-advisor/vendor/` contains the checked-in
+browser bundle and dependency license notices, so deployment has no build step
+and does not rely on a component CDN or changes to EW.
+
+After updating Spectrum packages, run `npm ci` and `npm run vendor:spectrum`,
+then commit the regenerated bundle and notices with `package-lock.json`.
+Do not edit generated vendor files manually.
 
 Run `npx -y @adobe/aem-cli up` from the repository. Open EW with `?ref=local`
 before the hash and allow local-network access for da.live when prompted.
-Deploy the same code for Layout preview if EW is still using a remote code ref.
+EW Layout uses hosted branch code even with `?ref=local`. Push the same changes
+to a feature branch and use `?ref=<branch-name>` to test them in Layout.
 `/test/content-advisor.html` runs deterministic mock-selection and block tests.
 
 The selector requires the current user's IMS access and Content Advisor

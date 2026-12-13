@@ -1,0 +1,12 @@
+.dm-video .dm-video-player {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.dm-video [role="alert"] {
+  padding: 16px;
+  color: #fff;
+  font: 16px/1.5 system-ui, sans-serif;
+}

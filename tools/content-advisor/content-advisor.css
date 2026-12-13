@@ -15,6 +15,15 @@
   padding: 8px 12px;
 }
 
+.content-advisor > sp-theme {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--spectrum-gray-800, #222);
+  background: var(--spectrum-gray-100, #fff);
+}
+
 .content-advisor #status:empty {
   display: none;
 }
@@ -40,31 +49,156 @@
   display: flex;
   flex: none;
   justify-content: flex-end;
+  gap: 8px;
   padding: 8px 12px;
   border-top: 1px solid #ddd;
 }
 
-.content-advisor #select {
-  padding: 8px 24px;
-  border: 0;
-  border-radius: 20px;
-  background: #5050e8;
-  color: #fff;
-  font: inherit;
-  cursor: pointer;
-}
-
-.content-advisor #select:disabled {
-  background: #eee;
-  color: #777;
-  cursor: default;
-}
-
-.content-advisor #select:focus-visible {
-  outline: 2px solid #222;
-  outline-offset: 2px;
-}
-
 .content-advisor #status[role="alert"] {
   color: #b40000;
+}
+
+.content-advisor #video-configurator {
+  flex: none;
+  max-height: 45dvh;
+  padding: 8px 12px;
+  overflow: auto;
+  border-top: 1px solid #ddd;
+}
+
+.content-advisor #video-configurator[hidden] {
+  display: none;
+}
+
+.content-advisor #video-configurator.editing {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.content-advisor #video-configurator h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.content-advisor #video-configurator sp-help-text {
+  display: block;
+  margin: 4px 0 8px;
+}
+
+.content-advisor #video-configurator sp-tabs {
+  display: block;
+  min-width: 0;
+}
+
+.content-advisor #video-configurator sp-tabs::part(tablist) {
+  position: sticky;
+  z-index: 1;
+  top: -8px;
+  background: var(--spectrum-gray-100, #fff);
+}
+
+.content-advisor #video-configurator sp-tab-panel {
+  box-sizing: border-box;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+
+.content-advisor #video-configurator fieldset {
+  min-width: 0;
+  margin: 16px 0;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--spectrum-gray-300, #ddd);
+  border-radius: 8px;
+}
+
+.content-advisor #video-configurator legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.content-advisor #video-configurator .video-field {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 12px;
+}
+
+.content-advisor #video-configurator sp-switch {
+  display: block;
+  margin: 4px 0;
+}
+
+.content-advisor #video-configurator sp-textfield,
+.content-advisor #video-configurator sp-number-field,
+.content-advisor #video-configurator sp-picker {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.content-advisor #video-configurator .video-color-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.content-advisor #video-configurator .video-color-field sp-textfield {
+  flex: 1;
+}
+
+.content-advisor #video-configurator sp-swatch {
+  flex: none;
+}
+
+.content-advisor #video-configurator .video-color-picker {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--spectrum-gray-300, #ddd);
+  border-radius: 8px;
+}
+
+.content-advisor #video-configurator .video-color-picker[hidden] {
+  display: none;
+}
+
+.content-advisor #video-configurator sp-color-area {
+  width: 100%;
+  height: 160px;
+}
+
+.content-advisor #video-configurator sp-color-slider {
+  width: 100%;
+}
+
+.content-advisor #video-configurator sp-slider {
+  width: 100%;
+  min-width: 0;
+}
+
+.content-advisor #video-configurator .video-slider-field {
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.content-advisor #video-configurator .video-slider-field > sp-button {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.content-advisor #video-configurator .video-shape-ratio {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.content-advisor #video-configurator .video-shape-endpoints {
+  display: flex;
+  grid-column: 1;
+  justify-content: space-between;
+  color: var(--spectrum-gray-700, #555);
+  font-size: 12px;
 }

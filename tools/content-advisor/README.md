@@ -3,6 +3,10 @@
 This EW library plugin wraps Adobe's hosted Content Advisor / Asset Selector.
 Unlike EW's current asset insertion resolver, it consumes the confirmed
 `selectedMedia` rendition instead of discarding it when constructing the URL.
+The hosted selector iframe is pinned to preview build
+`PR-2345-520faee7b4564bcdb7b0b4970c1bcf84f72321d5` through the SDK's `version`
+option in `entry.js`. The SDK adds `CQ-assets-selectors_version` to the iframe URL;
+the production loader script URL remains unchanged.
 It replaces the earlier Image crops prototype; it does not create asset-level crops,
 register presets, or write to AEM Author.
 

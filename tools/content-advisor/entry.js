@@ -56,6 +56,7 @@ async function init() {
   });
   await selectors.renderAssetSelector(document.querySelector('#selector'), {
     ...props,
+    version: 'PR-2345-520faee7b4564bcdb7b0b4970c1bcf84f72321d5',
     // Embed without the SDK dialog's focus containment alongside the EW editor.
     noWrap: true,
     rail: false,

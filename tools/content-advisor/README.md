@@ -164,15 +164,20 @@ so repeat normalization preserves them. Other blocks keep their existing behavio
 
 ### Transform and adjust an image
 
-Selecting DM Image opens **Crop** and **Adjust** tabs. Crop is the original
+Selecting DM Image opens **Image** first, with **Crops** as the second tab.
+One shared output preview sits above both tabs and shows the combined edits,
+identified by the selected crop's actual name. Crops is the original
 freeform editor: choose a crop, drag/resize its rectangle or edit visible pixel
 fields, add a crop with **+**, and revert delivered crops. There are no shape,
-lock, zoom or extra reframing controls. Adjust keeps frame fit, flip/rotation, brightness,
+lock, zoom or extra reframing controls. Image keeps flip/rotation, brightness,
 contrast, saturation, black-and-white, blur, opacity and optional tint.
-Changes remain drafts across tabs. Crop shows the original image for positioning;
-Adjust shows the delivered-image preview. The two images are never displayed
-together. Adjust always previews the crop selected in Crop, identified by its
-actual name, without a separate screen-size selector.
+Changes remain drafts across tabs. Crops shows the original image as a positioning
+canvas; the shared preview remains independent of the tabs and always shows the
+delivered result. There are no fitting or screen-size selectors.
+
+Previously saved fitting is preserved with a notice in Image. **Use crop proportions**
+removes only that fitting; **Reset image settings** removes it along with other image
+adjustments. New settings preserve crop proportions without forcing device-specific shapes.
 
 **Save image settings** atomically saves Smart Crops and an allowlisted
 **Image Config** JSON row. Configuration applies to all responsive sources.

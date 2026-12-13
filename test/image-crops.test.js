@@ -297,12 +297,36 @@ try {
   await settingsEditor.load(base, []);
   const imageTabs = settingsRoot.querySelector('sp-tabs');
   const cropPanel = settingsRoot.querySelector('sp-tab-panel[value="crop"]');
-  const adjustPanel = settingsRoot.querySelector('sp-tab-panel[value="adjust"]');
+  const imagePanel = settingsRoot.querySelector('sp-tab-panel[value="image"]');
+  const sharedPreview = settingsRoot.querySelector('.image-settings-preview');
   await imageTabs.updateComplete;
   assert(
-    getComputedStyle(cropPanel).display !== 'none' && getComputedStyle(adjustPanel).display === 'none',
-    'The original crop editor is initially visible while image adjustments and their preview are separate',
+    imageTabs.selected === 'image'
+    && getComputedStyle(cropPanel).display === 'none' && getComputedStyle(imagePanel).display !== 'none'
+    && [...imageTabs.querySelectorAll('sp-tab')].map((tab) => tab.label).join(',') === 'Image,Crops'
+    && sharedPreview.parentElement === imageTabs.parentElement
+    && sharedPreview.compareDocumentPosition(imageTabs) === Node.DOCUMENT_POSITION_FOLLOWING
+    && !settingsRoot.querySelector('[name="fit"]'),
+    'Image opens first, Crops is second, and the shared output preview sits above both without fitting controls',
   );
+  settingsRoot.querySelector('[data-action="rotate-right"]').click();
+  assert(settingsEditor.readConfig().rotate === 90, 'Rotate right turns the image clockwise by 90 degrees');
+  settingsRoot.querySelector('[data-action="rotate-left"]').click();
+  assert(!settingsEditor.readConfig().rotate, 'Rotate left restores the original orientation without a neutral modifier');
+  const flipHorizontal = settingsRoot.querySelector('[data-action="flip-h"]');
+  const flipVertical = settingsRoot.querySelector('[data-action="flip-v"]');
+  flipHorizontal.click();
+  flipVertical.click();
+  assert(
+    settingsEditor.readConfig().flip === 'hv'
+    && flipHorizontal.getAttribute('aria-pressed') === 'true'
+    && flipVertical.getAttribute('aria-pressed') === 'true',
+    'Horizontal and vertical flip buttons combine and expose their selected states',
+  );
+  flipHorizontal.click();
+  assert(settingsEditor.readConfig().flip === 'v', 'Turning off horizontal flip preserves vertical flip');
+  flipVertical.click();
+  assert(!settingsEditor.readConfig().flip, 'Turning off both flips restores the original image');
   const originalCrops = JSON.stringify(settingsEditor.read());
   const previewImage = settingsRoot.querySelector('.image-settings-preview img');
   await waitFor(() => previewImage.src && new URL(previewImage.src).searchParams.get('smartcrop') === 'Small');
@@ -310,7 +334,7 @@ try {
     JSON.stringify(settingsEditor.read()) === originalCrops
     && !settingsRoot.querySelector('#image-preview-screen')
     && settingsRoot.querySelector('.image-settings-preview-context').textContent === 'Previewing crop "Small".',
-    'Adjust previews the selected crop by its actual name without extra screen-size modes',
+    'The shared preview uses the selected crop by its actual name without extra screen-size modes',
   );
   const settingsCropPicker = settingsRoot.querySelector('#image-crop-name');
   settingsCropPicker.value = 'Medium';
@@ -321,6 +345,7 @@ try {
     && settingsRoot.querySelector('.image-settings-preview-context').textContent === 'Previewing crop "Medium".',
     'Changing the crop selection updates the adjustment preview without modifying saved crops',
   );
+  assert(imageTabs.selected === 'image', 'Updating the crop preview does not force a tab change');
   settingsCropPicker.value = 'Small';
   settingsCropPicker.dispatchEvent(new Event('change'));
   assert(
@@ -338,6 +363,8 @@ try {
     control.dispatchEvent(new Event('input'));
     control.dispatchEvent(new Event('change'));
   };
+  imageTabs.selected = 'crop';
+  await imageTabs.updateComplete;
   setCoordinate('width', 160);
   assert(settingsEditor.read()[0].crop.height === 414, 'Width editing is freeform and does not change height');
   setCoordinate('height', 45);
@@ -346,14 +373,16 @@ try {
   brightness.value = 35;
   brightness.dispatchEvent(new Event('input'));
   settingsRoot.querySelector('[data-action="monochrome"]').click();
-  imageTabs.selected = 'adjust';
+  assert(imageTabs.selected === 'crop', 'Crop edits preserve the active tab');
+  imageTabs.selected = 'image';
   await imageTabs.updateComplete;
   assert(
-    settingsRoot.querySelector('sp-tab[value="adjust"]').label === 'Adjust'
-    && settingsRoot.querySelector('sp-tab[value="crop"]').label === 'Crop'
+    settingsRoot.querySelector('sp-tab[value="image"]').label === 'Image'
+    && settingsRoot.querySelector('sp-tab[value="crop"]').label === 'Crops'
     && getComputedStyle(cropPanel).display === 'none'
-    && getComputedStyle(adjustPanel).display !== 'none',
-    'Image adjustments show the delivery preview instead of a second concurrent crop image',
+    && getComputedStyle(imagePanel).display !== 'none'
+    && settingsRoot.querySelector('.image-settings-preview') === sharedPreview,
+    'Tab switching changes only the controls and keeps the same shared preview',
   );
   assert(
     settingsEditor.readConfig().brightness === 35 && settingsEditor.readConfig().saturation === -100
@@ -364,7 +393,16 @@ try {
   assert(
     new URL(previewImage.src).searchParams.get('crop') === '287,0,160,45'
     && !new URL(previewImage.src).searchParams.has('smartcrop'),
-    'Adjust previews the selected crop rectangle together with draft adjustments',
+    'The shared preview combines the selected crop rectangle and draft image adjustments',
+  );
+  imageTabs.selected = 'crop';
+  await imageTabs.updateComplete;
+  assert(
+    getComputedStyle(cropPanel).display !== 'none'
+    && getComputedStyle(sharedPreview).display !== 'none'
+    && sharedPreview.parentElement === imageTabs.parentElement
+    && settingsRoot.querySelectorAll('.image-settings-preview').length === 1,
+    'The same output preview remains visible above the original-image editor in Crops',
   );
   settingsRoot.querySelector('[data-action="reset-image-settings"]').click();
   assert(
@@ -407,7 +445,50 @@ try {
     && !settingsEditor.read()[0].lockAspectRatio,
     'Changing sources clears prior settings and lock state',
   );
-  passed.push('Original freeform crop editor, separate Crop/Adjust tabs, draft retention, legacy crop compatibility, resets and preset safety');
+  await settingsEditor.load(base, [], { brightness: 25, fit: 'contain' });
+  assert(
+    settingsEditor.readConfig().fit === 'contain'
+    && !settingsRoot.querySelector('.image-settings-legacy-fit').hidden
+    && !settingsRoot.querySelector('[name="fit"]'),
+    'Existing JSON fitting remains saved and explicitly identified without exposing new fitting controls',
+  );
+  brightness.value = 40;
+  brightness.dispatchEvent(new Event('input'));
+  assert(settingsEditor.readConfig().fit === 'contain', 'Changing image adjustments preserves saved fitting');
+  settingsRoot.querySelector('[data-action="clear-legacy-fit"]').click();
+  await waitFor(() => previewImage.src && new URL(previewImage.src).searchParams.get('brightness') === '40');
+  assert(
+    settingsEditor.readConfig().brightness === 40 && !settingsEditor.readConfig().fit
+    && settingsRoot.querySelector('.image-settings-legacy-fit').hidden
+    && !new URL(previewImage.src).searchParams.has('fit')
+    && !new URL(previewImage.src).searchParams.has('height'),
+    'Explicitly removing saved fitting keeps adjustments and previews crop proportions without a forced frame',
+  );
+  const proportionalImage = new DOMParser().parseFromString(
+    withCropMetadata(
+      block(base, settingsEditor.read()),
+      null,
+      settingsEditor.read(),
+      settingsEditor.readConfig(),
+    ),
+    'text/html',
+  ).body.firstElementChild;
+  decorateImage(proportionalImage);
+  assert(
+    [...proportionalImage.querySelectorAll('source, img')].every((element) => {
+      const url = new URL(element.getAttribute('srcset') || element.src);
+      return !url.searchParams.has('fit') && !url.searchParams.has('height');
+    }),
+    'Image adjustments without fitting preserve crop proportions in every responsive rendition',
+  );
+  await settingsEditor.load(`${base}?fit=crop&height=300`, []);
+  assert(settingsEditor.readConfig().fit === 'crop', 'Previously authored URL fitting is retained too');
+  settingsRoot.querySelector('[data-action="reset-image-settings"]').click();
+  assert(
+    !settingsEditor.readConfig().fit && settingsRoot.querySelector('.image-settings-legacy-fit').hidden,
+    'Explicit reset removes saved fitting and its compatibility notice',
+  );
+  passed.push('Image/Crops tab order, persistent combined preview, freeform crops, draft retention, fitting compatibility, explicit reset and preset safety');
 
   let release;
   let call = 0;

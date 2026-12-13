@@ -25,9 +25,9 @@ export default function mountImageCropEditor(root, options = {}) {
   const section = element('section', '', { class: 'image-crop-editor', 'aria-label': 'Image settings' });
   section.hidden = true;
   const heading = element('h2', 'Image settings');
-  const help = element('p', 'Drag the rectangle to move it; drag its corner to resize. Coordinates are whole pixels in the original image, measured from its top-left corner.');
+  const help = element('p', 'Position the crop on the original image below. The preview above shows the result with image adjustments. Drag the rectangle to move it or its corner to resize. Coordinates are whole pixels from the top-left corner of the original image.');
   const status = element('p', '', { role: 'status' });
-  const pickerLabel = element('sp-field-label', 'Crop', { for: 'image-crop-name' });
+  const pickerLabel = element('sp-field-label', 'Crop to edit', { for: 'image-crop-name' });
   const picker = element('sp-picker', '', { id: 'image-crop-name', label: 'Crop' });
   const pickerRow = element('div', '', { class: 'image-crop-picker-row' });
   const addCrop = element('sp-button', '+', {
@@ -95,7 +95,7 @@ export default function mountImageCropEditor(root, options = {}) {
     wrapper.append(element('sp-field-label', label, { for: id }), controls[key]);
     fields.append(wrapper);
   });
-  const revert = element('sp-button', 'Revert to delivered crop', {
+  const revert = element('sp-button', 'Restore original crop', {
     variant: 'secondary', size: 's', 'data-action': 'revert-crop',
   });
   let ready = false;
@@ -119,7 +119,6 @@ export default function mountImageCropEditor(root, options = {}) {
   let sourceHeight;
   let preset = false;
   const notifyChange = () => {
-    settings.editCrop();
     if (ready) settings.preview(sourceHref, crops, active);
     onChange();
   };
@@ -265,7 +264,6 @@ export default function mountImageCropEditor(root, options = {}) {
       commit();
       if (!crops.some((crop) => crop.name === picker.value)) return;
       active = picker.value;
-      settings.editCrop();
       message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
       render();
     } catch (error) {

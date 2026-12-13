@@ -132,49 +132,51 @@ asset are rejected, not automatically remapped.
 The visual editor requires an OpenAPI asset with valid dimensions and crop
 metadata; Scene7 delivery remains supported but has no metadata crop editor.
 
-### Transform and adjust in CCA
+### Image adjustments and crops in CCA
 
-The image editor has **Crop** and **Adjust** tabs. Switching tabs retains
-both drafts, and **Save image settings** saves them together with the same guarded
-replacement used for crops.
+One output preview sits above **Image** and **Crops** tabs. **Image** opens first.
+The preview stays in the same place and shows crop positioning and image adjustments
+together, regardless of which tab is open. It identifies the crop by its actual name.
+Switching tabs retains both drafts; **Save image settings** saves them together
+with the same guarded replacement used for crops.
 
-**Crop** restores the original selector, **+**, original-image rectangle,
-visible pixel fields and Revert button. Dragging and resizing are freeform.
+**Crops** has the original selector, **+**, original-image rectangle,
+visible pixel fields and **Restore original crop**. Dragging and resizing are freeform.
 There are no shape selectors, lock switches, zoom sliders, shape-edit actions or
 extra preview modes in this tab. Older crop metadata remains readable; editing a
 formerly locked crop clears that obsolete lock.
 
-**Adjust** has its own delivered-image preview and the global display settings:
-natural proportions, fill-frame and fit-entire-crop modes, clockwise rotation in
-90-degree steps, and horizontal/vertical flipping. The preview always uses the
-crop selected in **Crop** and identifies it by its actual name; there is no
-separate screen-size selector. Only the active tab's image is shown.
-
-Adjust also provides brightness, contrast, saturation, blur and opacity sliders,
+**Image** provides **Rotate left/right** in 90-degree steps, horizontal/vertical
+flip toggles, brightness, contrast, saturation, blur and opacity sliders,
 black-and-white, and an optional tint color. Individual resets restore each
-adjustment. **Reset image settings** restores global fit, orientation and
-adjustments but retains crop rectangles. Neutral modifiers are omitted, not sent
-as zero-valued transformations.
+adjustment. These settings apply to every crop. There are no fitting or device-size
+controls: new settings preserve crop proportions. **Reset image settings** restores
+orientation and adjustments but retains crop rectangles. Neutral modifiers are
+omitted, not sent as zero-valued transformations.
+
+Previously saved frame fitting remains applied until explicitly removed.
+A notice in **Image** provides **Use crop proportions**, which removes only fitting
+and keeps other adjustments. **Reset image settings** also removes saved fitting.
 
 Global settings are stored in an optional **Image Config** JSON row, for example:
 
 ```json
-{"brightness":25,"saturation":-100,"rotate":90,"fit":"contain","opacity":60}
+{"brightness":25,"saturation":-100,"rotate":90,"opacity":60}
 ```
 
 Only allowlisted OpenAPI settings are accepted. `opacity` maps to
 `transparency=100-opacity`; tint maps to the verified colorize treatment.
 The row is removed from visible output. Every responsive source receives the
-same adjustments, while crop selection remains breakpoint-specific. Frame fit
-uses the block's 1:1, 4:3 and 16:9 target ratios. Rotation is applied after cropping,
+same adjustments, while crop selection remains breakpoint-specific. Only legacy
+frame fitting uses the block's 1:1, 4:3 and 16:9 target ratios. Rotation is applied after cropping,
 and custom output widths account for the rotated rectangle's pixel width.
 Existing blocks without Image Config keep their authored modifiers unchanged;
 an explicit config replaces managed URL modifiers while preserving unrelated
 delivery commands. Supported existing URL adjustments initialize the editor.
 
-The **Delivery preview** requests actual transformed images, with selected-crop
-and mobile/tablet/desktop views. The coordinate editor always shows the original
-image so that transforms do not change its coordinate space. Preview failures do
+The shared preview requests actual transformed images for the selected crop.
+The coordinate editor in **Crops** shows the original image so transforms do not
+change its coordinate space; it is an editing canvas, not a second output preview. Preview failures do
 not save or silently substitute another image. The page changes only after Save.
 
 Preset-driven images disable manual editing rather than silently overriding the

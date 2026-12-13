@@ -161,6 +161,16 @@
   border-radius: 8px;
 }
 
+.image-crop-editor .image-settings-orientation {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.image-crop-editor .image-settings-orientation sp-button {
+  min-width: 0;
+}
+
 .image-crop-editor [data-action="revert-crop"] {
   width: fit-content;
   max-width: 100%;
@@ -185,6 +195,8 @@
 }
 
 .image-crop-editor .image-settings-preview-status {
+  min-height: 3em;
   margin-top: 4px;
   font-size: 12px;
+  line-height: 1.5;
 }

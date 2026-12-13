@@ -13,48 +13,82 @@ export default function mountImageSettings(section, onChange) {
   let values = {};
   const preview = node('figure', '', { class: 'image-settings-preview' });
   const previewContext = node('p', '', { class: 'image-settings-preview-context' });
-  const previewImage = node('img', '', { alt: 'Dynamic Media delivery preview' });
+  const previewImage = node('img', '', { alt: 'Image preview with crop and image adjustments' });
   const previewStatus = node('p', '', { role: 'status', class: 'image-settings-preview-status' });
   preview.append(
+    node('figcaption', 'Preview'),
     previewContext,
     previewImage,
     previewStatus,
   );
-  const tabs = node('sp-tabs', '', { selected: 'crop', size: 'm' });
+  const tabs = node('sp-tabs', '', { selected: 'image', size: 'm' });
   tabs.auto = true;
   tabs.label = 'Image settings';
   const panels = {};
-  ['Crop', 'Adjust'].forEach((title) => {
-    const value = title.toLowerCase();
+  [['image', 'Image'], ['crop', 'Crops']].forEach(([value, title]) => {
     const tab = node('sp-tab', '', { value, label: title });
     panels[value] = node('sp-tab-panel', '', { value });
     tabs.append(tab, panels[value]);
   });
-  section.append(tabs);
-  panels.adjust.append(preview);
+  section.append(preview, tabs);
   const display = node('fieldset', '', { class: 'image-settings-display' });
-  display.append(node('legend', 'Display settings - all crops'));
-  panels.adjust.append(display);
+  display.append(node('legend', 'Orientation'));
+  panels.image.append(display);
   const controls = new Map();
   const changed = () => { onChange(); };
-  const select = (name, label, choices) => {
-    const id = `image-setting-${name}`;
-    const field = node('div', '', { class: 'image-settings-field' });
-    const picker = node('sp-picker', '', { name, id, label });
-    choices.forEach(([value, text]) => picker.append(node('sp-menu-item', text, { value })));
-    field.append(node('sp-field-label', label, { for: id }), picker);
-    display.append(field);
-    picker.addEventListener('change', changed);
-    controls.set(name, picker);
+  const rotation = node('p', '', { 'data-image-rotation': '', role: 'status' });
+  const orientation = node('div', '', { class: 'image-settings-orientation' });
+  const orientationButtons = [];
+  const flipButtons = new Map();
+  const updateOrientation = () => {
+    rotation.textContent = `Rotation: ${values.rotate || 0} degrees`;
+    flipButtons.forEach((button, direction) => {
+      const pressed = (values.flip || 'none').includes(direction);
+      button.setAttribute('aria-pressed', String(pressed));
+      button.variant = pressed ? 'accent' : 'secondary';
+    });
   };
-  select('fit', 'Fit on the page', [
-    ['natural', 'Keep crop proportions'], ['crop', 'Fill frame'], ['contain', 'Fit entire crop inside frame'],
-  ]);
-  select('rotate', 'Rotate clockwise', [
-    ['0', 'No rotation'], ['90', '90 degrees'], ['180', '180 degrees'], ['270', '270 degrees'],
-  ]);
-  select('flip', 'Flip', [['none', 'None'], ['h', 'Horizontal'], ['v', 'Vertical'], ['hv', 'Both']]);
-  display.append(node('p', 'These settings apply to every crop. Cropping is edited separately in Crop.'));
+  [['rotate-left', 'Rotate left', 'Rotate image left'], ['rotate-right', 'Rotate right', 'Rotate image right'],
+    ['flip-h', 'Flip horizontal', 'Flip image horizontally'],
+    ['flip-v', 'Flip vertical', 'Flip image vertically']].forEach(([action, label, accessibleLabel]) => {
+    const button = node('sp-button', label, {
+      variant: 'secondary', 'data-action': action, 'aria-label': accessibleLabel,
+    });
+    button.addEventListener('click', () => {
+      if (action.startsWith('rotate')) {
+        values.rotate = ((values.rotate || 0) + (action === 'rotate-right' ? 90 : 270)) % 360;
+      } else {
+        const direction = action.slice(-1);
+        const flipped = new Set(values.flip === 'none' ? [] : (values.flip || '').split(''));
+        if (flipped.has(direction)) flipped.delete(direction);
+        else flipped.add(direction);
+        values.flip = ['h', 'v'].filter((axis) => flipped.has(axis)).join('') || 'none';
+      }
+      updateOrientation();
+      changed();
+    });
+    if (action.startsWith('flip')) flipButtons.set(action.slice(-1), button);
+    orientationButtons.push(button);
+    orientation.append(button);
+  });
+  display.append(rotation, orientation);
+  panels.image.append(node('p', 'Image adjustments apply to every crop. Edit crop positioning in Crops.'));
+  const legacyFit = node('div', '', { class: 'image-settings-legacy-fit' });
+  legacyFit.hidden = true;
+  const clearFit = node('sp-button', 'Use crop proportions', {
+    variant: 'secondary', size: 's', 'data-action': 'clear-legacy-fit',
+  });
+  const updateLegacyFit = () => { legacyFit.hidden = !values.fit; };
+  clearFit.addEventListener('click', () => {
+    delete values.fit;
+    updateLegacyFit();
+    changed();
+  });
+  legacyFit.append(
+    node('p', 'Previously saved frame fitting is still applied. Use crop proportions to remove it without changing other adjustments.'),
+    clearFit,
+  );
+  panels.image.append(legacyFit);
   Object.entries(imageAdjustments).forEach(([name, definition]) => {
     const field = node('div', '', { class: 'image-settings-field image-settings-slider-field' });
     const slider = node('sp-slider', '', { name, 'data-image-setting': name });
@@ -81,7 +115,7 @@ export default function mountImageSettings(section, onChange) {
       changed();
     });
     field.append(slider, reset);
-    panels.adjust.append(field);
+    panels.image.append(field);
     controls.set(name, slider);
   });
   const monochrome = node('sp-button', 'Black and white', { variant: 'secondary', 'data-action': 'monochrome' });
@@ -103,15 +137,14 @@ export default function mountImageSettings(section, onChange) {
     const config = validateImageConfig(value);
     const defaults = Object.entries(imageAdjustments).map(([key, field]) => [key, field.default]);
     values = { ...Object.fromEntries(defaults), ...config };
-    controls.forEach((control, key) => {
-      control.value = key === 'rotate' ? String(config.rotate || 0)
-        : ({ fit: config.fit || 'natural', flip: config.flip || 'none' }[key] ?? values[key]);
-    });
+    controls.forEach((control, key) => { control.value = values[key]; });
     tint.checked = Boolean(config.tint);
     color.value = config.tint || '#3b82f6';
+    updateLegacyFit();
+    updateOrientation();
   };
   reset.addEventListener('click', () => { resetValues({}); changed(); });
-  panels.adjust.append(monochrome, tintField, reset, node('p', 'Reset restores fit, orientation and adjustments. Crop rectangles are unchanged.'));
+  panels.image.append(monochrome, tintField, reset, node('p', 'Reset restores image adjustments and orientation, and removes saved frame fitting. Crop rectangles are unchanged.'));
   let timer;
   let source;
   let entries = [];
@@ -119,9 +152,9 @@ export default function mountImageSettings(section, onChange) {
   let enabled = false;
   const read = () => validateImageConfig({
     ...Object.fromEntries(Object.keys(imageAdjustments).map((key) => [key, values[key]])),
-    fit: controls.get('fit').value,
-    flip: controls.get('flip').value,
-    rotate: Number(controls.get('rotate').value),
+    ...(values.fit ? { fit: values.fit } : {}),
+    flip: values.flip || 'none',
+    rotate: values.rotate || 0,
     ...(tint.checked ? { tint: color.value } : {}),
   });
   const renderPreview = () => {
@@ -147,22 +180,21 @@ export default function mountImageSettings(section, onChange) {
       previewImage.removeAttribute('src');
     }
   };
-  previewImage.addEventListener('load', () => { previewStatus.textContent = 'Delivery preview only. Save to update the page.'; });
-  previewImage.addEventListener('error', () => { previewStatus.textContent = 'Delivery preview unavailable. Check the delivery URL and access permissions.'; });
+  previewImage.addEventListener('load', () => { previewStatus.textContent = 'Preview updated. Save to apply changes.'; });
+  previewImage.addEventListener('error', () => { previewStatus.textContent = 'Preview unavailable. Check the image URL and permissions.'; });
   return {
     crop: panels.crop,
-    editCrop() { tabs.selected = 'crop'; },
     reset(href, config) {
       clearTimeout(timer);
       source = undefined;
       previewImage.removeAttribute('src');
-      tabs.selected = 'crop';
+      tabs.selected = 'image';
       resetValues(config ?? (imageHasPreset(href) ? {} : imageConfigFromUrl(href)));
     },
     setDisabled(disabled) {
       enabled = !disabled;
-      [...controls.values(), tint, color, monochrome, reset,
-        ...panels.adjust.querySelectorAll('[data-reset-image-setting]')]
+      [...controls.values(), ...orientationButtons, tint, color, monochrome, reset, clearFit,
+        ...panels.image.querySelectorAll('[data-reset-image-setting]')]
         .forEach((control) => { control.disabled = disabled; });
     },
     preview(href, crops, active) {

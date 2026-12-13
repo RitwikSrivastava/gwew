@@ -170,14 +170,22 @@ identified by the selected crop's actual name. Crops is the original
 freeform editor: choose a crop, drag/resize its rectangle or edit visible pixel
 fields, add a crop with **+**, and revert delivered crops. There are no shape,
 lock, zoom or extra reframing controls. Image keeps flip/rotation, brightness,
-contrast, saturation, black-and-white, blur, opacity and optional tint.
+contrast, saturation, a **Black and white** toggle, blur, opacity and optional tint.
+Turning Black and white off restores the previous draft saturation (zero after
+reopening a saved monochrome image). Saturation changes keep the toggle in sync.
 Changes remain drafts across tabs. Crops shows the original image as a positioning
 canvas; the shared preview remains independent of the tabs and always shows the
-delivered result. There are no fitting or screen-size selectors.
+delivered result. **Fit inside container** and **Fill container** form one exclusive
+choice in Image. Fit shows the whole crop with space if necessary; Fill may trim
+it further. These use the component's existing layout through CSS `object-fit`,
+not new delivery ratios or size controls. With automatic height, both look the
+same. The preview demonstrates fitting inside its own frame; the page layout
+determines the final frame. No screen-size selectors are added.
 
 Previously saved fitting is preserved with a notice in Image. **Use crop proportions**
 removes only that fitting; **Reset image settings** removes it along with other image
-adjustments. New settings preserve crop proportions without forcing device-specific shapes.
+adjustments, and selects Fit inside container. Container fitting is saved as
+`containerFit: "contain"` or `"cover"` and never sent as an image delivery command.
 
 **Save image settings** atomically saves Smart Crops and an allowlisted
 **Image Config** JSON row. Configuration applies to all responsive sources.

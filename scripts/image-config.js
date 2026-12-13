@@ -17,7 +17,7 @@ export const imageAdjustments = {
 };
 
 export function validateImageConfig(value) {
-  const keys = [...Object.keys(imageAdjustments), 'rotate', 'flip', 'fit', 'tint'];
+  const keys = [...Object.keys(imageAdjustments), 'rotate', 'flip', 'fit', 'containerFit', 'tint'];
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).some((key) => !keys.includes(key))) {
     throw new Error('Image Config must contain only supported image settings.');
@@ -31,7 +31,12 @@ export function validateImageConfig(value) {
       }
       if (setting !== field.default) result[key] = setting;
     } else {
-      const choices = { rotate: [0, 90, 180, 270], flip: ['none', 'h', 'v', 'hv'], fit: ['natural', 'crop', 'contain'] };
+      const choices = {
+        rotate: [0, 90, 180, 270],
+        flip: ['none', 'h', 'v', 'hv'],
+        fit: ['natural', 'crop', 'contain'],
+        containerFit: ['contain', 'cover'],
+      };
       if (key === 'tint') {
         if (typeof setting !== 'string' || !/^#[0-9a-f]{6}$/i.test(setting)) {
           throw new Error('Image tint must be a six-digit hexadecimal color.');
@@ -39,7 +44,7 @@ export function validateImageConfig(value) {
         result.tint = setting.toLowerCase();
       } else {
         if (!choices[key].includes(setting)) throw new Error(`Unsupported image ${key}.`);
-        if (setting !== choices[key][0]) result[key] = setting;
+        if (key === 'containerFit' || setting !== choices[key][0]) result[key] = setting;
       }
     }
   });
@@ -116,7 +121,7 @@ export function imageRenditionUrl(href, width, crop, value, ratio) {
   params.push(`${widthKey}=${outputWidth}`);
   if (config && !preset) {
     Object.entries(config).forEach(([key, setting]) => {
-      if (key === 'fit') return;
+      if (key === 'fit' || key === 'containerFit') return;
       if (key === 'opacity') params.push(`transparency=${100 - setting}`);
       else if (key === 'tint') params.push(`colorize=${setting.slice(1)},autobrightness,50`);
       else params.push(`${key}=${setting}`);

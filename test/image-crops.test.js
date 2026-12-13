@@ -128,6 +128,7 @@ try {
     [], null, { brightness: 101 }, { brightness: '20' }, { rotate: 45 },
     { flip: 'lr' }, { fit: 'stretch' }, { opacity: -1 }, { blur: 1.5 },
     { tint: 'red&src=other' }, { layers: 'other' },
+    { containerFit: 'fill' }, { containerFit: 'cover; color:red' },
   ].map((value) => rejects(() => validateImageConfig(value), 'Reject unsafe image configuration')));
   const config = {
     brightness: 25, contrast: -10, saturation: -100, rotate: 90, fit: 'contain', opacity: 60,
@@ -307,7 +308,7 @@ try {
     && sharedPreview.parentElement === imageTabs.parentElement
     && sharedPreview.compareDocumentPosition(imageTabs) === Node.DOCUMENT_POSITION_FOLLOWING
     && !settingsRoot.querySelector('[name="fit"]'),
-    'Image opens first, Crops is second, and the shared output preview sits above both without fitting controls',
+    'Image opens first, Crops is second, and the shared output preview sits above both without legacy delivery fitting controls',
   );
   settingsRoot.querySelector('[data-action="rotate-right"]').click();
   assert(settingsEditor.readConfig().rotate === 90, 'Rotate right turns the image clockwise by 90 degrees');
@@ -330,6 +331,52 @@ try {
   const originalCrops = JSON.stringify(settingsEditor.read());
   const previewImage = settingsRoot.querySelector('.image-settings-preview img');
   await waitFor(() => previewImage.src && new URL(previewImage.src).searchParams.get('smartcrop') === 'Small');
+  const fitInside = settingsRoot.querySelector('[data-container-fit="contain"]');
+  const fillContainer = settingsRoot.querySelector('[data-container-fit="cover"]');
+  const cropPreviewUrl = previewImage.src;
+  fillContainer.click();
+  assert(
+    fillContainer.checked && !fitInside.checked && settingsEditor.readConfig().containerFit === 'cover',
+    'Fit and Fill are native mutually exclusive choices, persisted separately from delivery fitting',
+  );
+  await waitFor(() => previewImage.style.objectFit === 'cover');
+  assert(previewImage.src === cropPreviewUrl, 'Container fitting updates the shared preview without changing delivery dimensions');
+  fitInside.click();
+  await waitFor(() => previewImage.style.objectFit === 'contain');
+  assert(fitInside.checked && !fillContainer.checked, 'Selecting Fit deselects Fill');
+  const saturation = settingsRoot.querySelector('[data-image-setting="saturation"]');
+  const monochrome = settingsRoot.querySelector('[data-action="monochrome"]');
+  const toggleMonochrome = (checked) => {
+    monochrome.checked = checked;
+    monochrome.dispatchEvent(new Event('change'));
+  };
+  saturation.value = 25;
+  saturation.dispatchEvent(new Event('input'));
+  toggleMonochrome(true);
+  assert(
+    settingsEditor.readConfig().saturation === -100
+    && saturation.value === -100 && monochrome.checked,
+    'Black and white turns on and synchronizes the saturation slider',
+  );
+  toggleMonochrome(false);
+  assert(
+    settingsEditor.readConfig().saturation === 25 && saturation.value === 25 && !monochrome.checked,
+    'Turning Black and white off restores the previous draft saturation',
+  );
+  toggleMonochrome(true);
+  settingsRoot.querySelector('[data-reset-image-setting="saturation"]').click();
+  assert(!monochrome.checked && !settingsEditor.readConfig().saturation, 'Resetting saturation turns Black and white off');
+  saturation.value = -60;
+  saturation.dispatchEvent(new Event('input'));
+  saturation.value = -100;
+  saturation.dispatchEvent(new Event('input'));
+  assert(monochrome.checked, 'Setting saturation to -100 turns the toggle on');
+  toggleMonochrome(false);
+  assert(
+    settingsEditor.readConfig().saturation === -60,
+    'Turning off slider-selected monochrome restores its previous colored value',
+  );
+  settingsRoot.querySelector('[data-reset-image-setting="saturation"]').click();
   assert(
     JSON.stringify(settingsEditor.read()) === originalCrops
     && !settingsRoot.querySelector('#image-preview-screen')
@@ -372,7 +419,7 @@ try {
   const brightness = settingsRoot.querySelector('[data-image-setting="brightness"]');
   brightness.value = 35;
   brightness.dispatchEvent(new Event('input'));
-  settingsRoot.querySelector('[data-action="monochrome"]').click();
+  toggleMonochrome(true);
   assert(imageTabs.selected === 'crop', 'Crop edits preserve the active tab');
   imageTabs.selected = 'image';
   await imageTabs.updateComplete;
@@ -406,7 +453,8 @@ try {
   );
   settingsRoot.querySelector('[data-action="reset-image-settings"]').click();
   assert(
-    !Object.keys(settingsEditor.readConfig()).length && settingsEditor.read()[0].crop.width === 160,
+    JSON.stringify(settingsEditor.readConfig()) === '{"containerFit":"contain"}'
+    && !monochrome.checked && fitInside.checked && settingsEditor.read()[0].crop.width === 160,
     'Resetting global image settings omits neutral commands without discarding crop edits',
   );
   settingsRoot.querySelector('[data-action="revert-crop"]').click();
@@ -435,7 +483,8 @@ try {
   );
   await settingsEditor.load(`${base}?preset=Hero`, []);
   assert(
-    !settingsEditor.ready && brightness.disabled && settingsRoot.querySelector('[name="x"]').disabled,
+    !settingsEditor.ready && brightness.disabled && monochrome.disabled && fillContainer.disabled
+    && settingsRoot.querySelector('[name="x"]').disabled,
     'Preset-driven images clearly disable conflicting manual controls',
   );
   await rejects(() => settingsEditor.readConfig(), 'Preset precedence cannot be bypassed through save');
@@ -455,10 +504,12 @@ try {
   brightness.value = 40;
   brightness.dispatchEvent(new Event('input'));
   assert(settingsEditor.readConfig().fit === 'contain', 'Changing image adjustments preserves saved fitting');
+  fillContainer.click();
   settingsRoot.querySelector('[data-action="clear-legacy-fit"]').click();
   await waitFor(() => previewImage.src && new URL(previewImage.src).searchParams.get('brightness') === '40');
   assert(
     settingsEditor.readConfig().brightness === 40 && !settingsEditor.readConfig().fit
+    && settingsEditor.readConfig().containerFit === 'cover'
     && settingsRoot.querySelector('.image-settings-legacy-fit').hidden
     && !new URL(previewImage.src).searchParams.has('fit')
     && !new URL(previewImage.src).searchParams.has('height'),
@@ -477,7 +528,8 @@ try {
   assert(
     [...proportionalImage.querySelectorAll('source, img')].every((element) => {
       const url = new URL(element.getAttribute('srcset') || element.src);
-      return !url.searchParams.has('fit') && !url.searchParams.has('height');
+      return !url.searchParams.has('fit') && !url.searchParams.has('height')
+        && !url.searchParams.has('containerFit');
     }),
     'Image adjustments without fitting preserve crop proportions in every responsive rendition',
   );
@@ -488,6 +540,10 @@ try {
     !settingsEditor.readConfig().fit && settingsRoot.querySelector('.image-settings-legacy-fit').hidden,
     'Explicit reset removes saved fitting and its compatibility notice',
   );
+  await settingsEditor.load(base, [], { saturation: -100, containerFit: 'cover' });
+  assert(monochrome.checked && fillContainer.checked, 'Reopening restores the saved toggle and container fitting');
+  toggleMonochrome(false);
+  assert(!settingsEditor.readConfig().saturation, 'Reopening a monochrome image restores neutral saturation when toggled off');
   passed.push('Image/Crops tab order, persistent combined preview, freeform crops, draft retention, fitting compatibility, explicit reset and preset safety');
 
   let release;
@@ -667,6 +723,10 @@ try {
   const draftBrightness = refreshRoot.querySelector('[data-image-setting="brightness"]');
   draftBrightness.value = 25;
   draftBrightness.dispatchEvent(new Event('input'));
+  refreshRoot.querySelector('[data-container-fit="cover"]').click();
+  const draftMonochrome = refreshRoot.querySelector('[data-action="monochrome"]');
+  draftMonochrome.checked = true;
+  draftMonochrome.dispatchEvent(new Event('change'));
   refreshRoot.querySelector('[data-action="add-crop"]').click();
   assert(refreshRoot.querySelector('#select').disabled, 'Pending crop creation disables the panel save action');
   refreshRoot.querySelector('[name="cropName"]').value = 'Local Banner';
@@ -684,10 +744,13 @@ try {
   );
   const refreshedBlock = new DOMParser().parseFromString(refreshedSaves[0].html, 'text/html').body.firstElementChild;
   const refreshedCrops = readSmartCrops(refreshedBlock);
+  const refreshedConfig = readImageConfig(refreshedBlock);
   assert(
     refreshedCrops[0].crop.x === 180
     && refreshedCrops[3].name === 'Local Banner' && refreshedCrops[3].crop.x === 180
-    && readImageConfig(refreshedBlock).brightness === 25
+    && refreshedConfig.brightness === 25
+    && refreshedConfig.containerFit === 'cover'
+    && refreshedConfig.saturation === -100
     && refreshedSaves[0].options.expected.html === hostSnapshot.html,
     'Fresh guarded saves retain edited rectangles and added crops across selection-only and unrelated changes',
   );
@@ -717,6 +780,55 @@ try {
     imageStyles.onerror = reject;
     document.head.append(imageStyles);
   });
+  const layoutImages = [];
+  try {
+    await Promise.all(['contain', 'cover'].map(async (containerFit) => {
+      const layoutBlock = new DOMParser().parseFromString(withCropMetadata(block(base, saved), null, saved, { containerFit }), 'text/html').body.firstElementChild;
+      decorateImage(layoutBlock);
+      assert(
+        layoutBlock.dataset.containerFit === containerFit
+        && [...layoutBlock.querySelectorAll('source, img')].every((element) => {
+          const url = new URL(element.getAttribute('srcset') || element.src);
+          return !url.searchParams.has('containerFit') && !url.searchParams.has('fit')
+            && !url.searchParams.has('height') && (url.searchParams.has('crop') || url.searchParams.has('smartcrop'));
+        }),
+        'Container fitting preserves responsive crop boundaries without introducing delivery frame commands',
+      );
+      layoutBlock.style.cssText = 'width:240px;height:120px';
+      layoutImages.push(layoutBlock);
+      fixture.append(layoutBlock);
+      layoutBlock.querySelectorAll('source').forEach((source) => source.remove());
+      const layoutImage = layoutBlock.querySelector('img');
+      layoutImage.loading = 'eager';
+      await new Promise((resolve, reject) => {
+        layoutImage.onload = resolve;
+        layoutImage.onerror = reject;
+        layoutImage.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"%3E%3Crect width="100" height="100" fill="green"/%3E%3C/svg%3E';
+      });
+      assert(
+        getComputedStyle(layoutImage).objectFit === containerFit
+        && layoutImage.getBoundingClientRect().width === 240
+        && layoutImage.getBoundingClientRect().height === 120,
+        `Explicit ${containerFit} frame: ${getComputedStyle(layoutImage).objectFit}, ${layoutImage.getBoundingClientRect().width}x${layoutImage.getBoundingClientRect().height}`,
+      );
+      layoutBlock.style.height = '';
+      layoutBlock.style.aspectRatio = '2';
+      assert(
+        layoutBlock.getBoundingClientRect().height === 120
+        && layoutImage.getBoundingClientRect().height === 120,
+        'An aspect-ratio layout also defines the fitting frame without authoring dimensions',
+      );
+      layoutBlock.style.aspectRatio = '';
+      assert(
+        layoutBlock.getBoundingClientRect().height === 240
+        && layoutImage.getBoundingClientRect().height === 240,
+        "Without a fixed frame, Fit and Fill preserve the crop's natural automatic height",
+      );
+    }));
+  } finally {
+    layoutImages.forEach((image) => image.remove());
+  }
+  passed.push('Exclusive container fitting, reversible monochrome, JSON saves/reopen, fixed/aspect-ratio frames and unchanged automatic height');
   const hitTarget = document.createElement('div');
   hitTarget.className = 'dm-image';
   hitTarget.style.cssText = 'position:fixed;left:0;top:0;width:40px;height:40px;z-index:2147483647';

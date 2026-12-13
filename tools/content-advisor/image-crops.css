@@ -171,6 +171,23 @@
   min-width: 0;
 }
 
+.image-crop-editor .image-settings-fit-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0;
+  cursor: pointer;
+}
+
+.image-crop-editor .image-settings-fit-option input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.image-crop-editor .image-settings-fit-option span span {
+  display: block;
+}
+
 .image-crop-editor [data-action="revert-crop"] {
   width: fit-content;
   max-width: 100%;

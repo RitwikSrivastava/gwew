@@ -36,6 +36,34 @@ export default function mountImageSettings(section, onChange) {
   panels.image.append(display);
   const controls = new Map();
   const changed = () => { onChange(); };
+  const fitting = node('fieldset', '', { class: 'image-settings-display image-settings-fitting' });
+  const fitId = `image-container-fit-${crypto.randomUUID()}`;
+  const fitHelp = node('p', 'Fit and Fill use the page layout, not delivery dimensions. With automatic height, both look the same. The preview demonstrates the choice in its own frame.', { id: `${fitId}-help` });
+  const fitControls = [];
+  fitting.append(node('legend', 'Inside the container'), fitHelp);
+  [['contain', 'Fit inside container', 'Show the entire crop; leave space if needed.'],
+    ['cover', 'Fill container', 'Fill the frame; trim the crop further if needed.']]
+    .forEach(([value, label, description]) => {
+      const option = node('label', '', { class: 'image-settings-fit-option' });
+      const radio = node('input', '', {
+        type: 'radio',
+        name: fitId,
+        value,
+        'data-container-fit': value,
+        'aria-describedby': `${fitId}-help`,
+      });
+      const text = node('span');
+      text.append(node('strong', label), node('span', description));
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        values.containerFit = radio.value;
+        changed();
+      });
+      option.append(radio, text);
+      fitting.append(option);
+      fitControls.push(radio);
+    });
+  panels.image.prepend(fitting);
   const rotation = node('p', '', { 'data-image-rotation': '', role: 'status' });
   const orientation = node('div', '', { class: 'image-settings-orientation' });
   const orientationButtons = [];
@@ -89,6 +117,17 @@ export default function mountImageSettings(section, onChange) {
     clearFit,
   );
   panels.image.append(legacyFit);
+  let colorSaturation = 0;
+  const monochrome = node('sp-switch', 'Black and white', { name: 'monochrome', 'data-action': 'monochrome' });
+  const updateMonochrome = () => {
+    monochrome.checked = values.saturation === -100;
+    if (!monochrome.checked) colorSaturation = values.saturation || 0;
+  };
+  monochrome.addEventListener('change', () => {
+    values.saturation = monochrome.checked ? -100 : colorSaturation;
+    controls.get('saturation').value = values.saturation;
+    changed();
+  });
   Object.entries(imageAdjustments).forEach(([name, definition]) => {
     const field = node('div', '', { class: 'image-settings-field image-settings-slider-field' });
     const slider = node('sp-slider', '', { name, 'data-image-setting': name });
@@ -99,6 +138,7 @@ export default function mountImageSettings(section, onChange) {
     const update = (event) => {
       const range = event.composedPath().find((part) => part.localName === 'input' && part.type === 'range');
       values[name] = range ? Number(range.value) : slider.value;
+      updateMonochrome();
       changed();
     };
     slider.addEventListener('input', update);
@@ -112,17 +152,12 @@ export default function mountImageSettings(section, onChange) {
     reset.addEventListener('click', () => {
       values[name] = definition.default;
       slider.value = definition.default;
+      updateMonochrome();
       changed();
     });
     field.append(slider, reset);
     panels.image.append(field);
     controls.set(name, slider);
-  });
-  const monochrome = node('sp-button', 'Black and white', { variant: 'secondary', 'data-action': 'monochrome' });
-  monochrome.addEventListener('click', () => {
-    values.saturation = -100;
-    controls.get('saturation').value = -100;
-    changed();
   });
   const tint = node('sp-switch', 'Apply tint', { name: 'enableTint' });
   const color = node('input', '', {
@@ -136,15 +171,18 @@ export default function mountImageSettings(section, onChange) {
   const resetValues = (value) => {
     const config = validateImageConfig(value);
     const defaults = Object.entries(imageAdjustments).map(([key, field]) => [key, field.default]);
-    values = { ...Object.fromEntries(defaults), ...config };
+    values = { ...Object.fromEntries(defaults), containerFit: 'contain', ...config };
     controls.forEach((control, key) => { control.value = values[key]; });
+    fitControls.forEach((control) => { control.checked = control.value === values.containerFit; });
+    colorSaturation = 0;
+    updateMonochrome();
     tint.checked = Boolean(config.tint);
     color.value = config.tint || '#3b82f6';
     updateLegacyFit();
     updateOrientation();
   };
   reset.addEventListener('click', () => { resetValues({}); changed(); });
-  panels.image.append(monochrome, tintField, reset, node('p', 'Reset restores image adjustments and orientation, and removes saved frame fitting. Crop rectangles are unchanged.'));
+  panels.image.append(monochrome, tintField, reset, node('p', 'Reset restores image adjustments and orientation, selects Fit inside container, and removes saved delivery frame fitting. Crop rectangles are unchanged.'));
   let timer;
   let source;
   let entries = [];
@@ -153,6 +191,7 @@ export default function mountImageSettings(section, onChange) {
   const read = () => validateImageConfig({
     ...Object.fromEntries(Object.keys(imageAdjustments).map((key) => [key, values[key]])),
     ...(values.fit ? { fit: values.fit } : {}),
+    containerFit: values.containerFit,
     flip: values.flip || 'none',
     rotate: values.rotate || 0,
     ...(tint.checked ? { tint: color.value } : {}),
@@ -165,6 +204,7 @@ export default function mountImageSettings(section, onChange) {
         ? `Previewing crop "${crop.name}".`
         : 'Preview uses the original image without a crop.';
       const config = imageHasPreset(source) ? null : read();
+      previewImage.style.objectFit = config?.containerFit || 'contain';
       const url = imageRenditionUrl(
         source,
         640,
@@ -193,7 +233,8 @@ export default function mountImageSettings(section, onChange) {
     },
     setDisabled(disabled) {
       enabled = !disabled;
-      [...controls.values(), ...orientationButtons, tint, color, monochrome, reset, clearFit,
+      [...controls.values(), ...orientationButtons, ...fitControls, tint, color,
+        monochrome, reset, clearFit,
         ...panels.image.querySelectorAll('[data-reset-image-setting]')]
         .forEach((control) => { control.disabled = disabled; });
     },

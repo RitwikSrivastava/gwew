@@ -3,13 +3,20 @@ import {
   buildDeliveryUrl, buildDmUrl, getAssetAlt, getDmApprovalStatus,
 } from 'https://da.live/nx2/utils/aem-assets/urls.js';
 import { videoDeliveryUrl } from '../../scripts/video-config.js';
+import { scene7SetDeliveryUrl, setTypeFromMime } from '../../scripts/dm-sets.js';
 
-export function resolveAssetSelection(asset, config) {
-  const mime = asset?.mimetype || asset?.['dc:format'];
-  const isImage = typeof mime === 'string' && mime.toLowerCase().startsWith('image/');
-  const isVideo = typeof mime === 'string' && mime.toLowerCase().startsWith('video/');
-  if (!isImage && !isVideo) {
-    throw new Error('Select an image or video asset with a valid MIME type.');
+export function resolveAssetSelection(selection, config) {
+  const { _embedded: embedded } = selection || {};
+  const repository = embedded?.['http://ns.adobe.com/adobecloud/rel/metadata/repository'];
+  const asset = { ...repository, ...selection };
+  const primaryMime = asset['dc:format'];
+  const mime = typeof primaryMime === 'string' && /^\s*multipart\/related\s*(?:;|$)/i.test(primaryMime)
+    ? primaryMime : asset.mimetype || primaryMime;
+  const setType = setTypeFromMime(mime);
+  const isImage = !setType && typeof mime === 'string' && mime.toLowerCase().startsWith('image/');
+  const isVideo = !setType && typeof mime === 'string' && mime.toLowerCase().startsWith('video/');
+  if (!isImage && !isVideo && !setType) {
+    throw new Error('Select an image, video, image set, mixed-media set, or spin set with a valid MIME type.');
   }
   if (config.tierType === 'author') {
     const { status, activationTarget } = getDmApprovalStatus(asset);
@@ -26,6 +33,20 @@ export function resolveAssetSelection(asset, config) {
   const normalized = {
     ...asset, name, mimetype: mime.toLowerCase(), 'repo:name': name, 'repo:assetId': id,
   };
+  if (setType) {
+    const publishing = normalized['repo:scene7FileStatus'];
+    if (publishing && publishing !== 'PublishComplete') {
+      throw new Error('The selected set has not finished publishing to Scene7. Publish it before inserting.');
+    }
+    return {
+      href: scene7SetDeliveryUrl(normalized['repo:scene7Domain'], normalized['repo:scene7File']),
+      isImage: false,
+      isVideo: false,
+      isSet: true,
+      setType,
+      alt: getAssetAlt(normalized),
+    };
+  }
   const builder = config.tierType === 'delivery' ? buildDeliveryUrl : buildDmUrl;
   const href = builder(normalized, config.assetOrigin, config.assetBasePath);
   return {

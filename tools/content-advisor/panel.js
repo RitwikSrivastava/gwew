@@ -7,6 +7,7 @@ import { readSmartCrops } from '../../scripts/smart-crops.js';
 import { imageHasPreset, readImageConfig } from '../../scripts/image-config.js';
 import mountVideoConfigurator, { isVideoAsset, selectedDmVideo, videoBlockHtml } from './video.js';
 import { readVideoConfig, videoDeliveryUrl } from '../../scripts/video-config.js';
+import { selectedDmSet, setBlockHtml } from './sets.js';
 
 export default function mountPanel({
   actions, resolveSelection, insertAsLink = false, root = document, fetchCrops = fetch,
@@ -206,12 +207,36 @@ export default function mountPanel({
           return;
         }
         if (!editingVideo && (!Array.isArray(assets) || assets.length !== 1)) {
-          throw new Error('Select one approved image or video in Content Advisor.');
+          throw new Error('Select one approved image, video, or media set in Content Advisor.');
         }
         const result = editingVideo ? videoDestination : resolveSelection(assets[0]);
         if (result.error) throw new Error(result.error);
         const snapshot = liveDocument;
         const videoBlock = selectedDmVideo(snapshot);
+        const setBlock = selectedDmSet(snapshot);
+        if (result.isSet) {
+          if (videoBlock || selectedDmImage(snapshot)) {
+            throw new Error('Choose a DM Set block or a destination outside DM Image and DM Video for this set.');
+          }
+          const html = setBlockHtml(result.href, typeof result.alt === 'string' ? result.alt : '', result.setType, setBlock);
+          busy = true;
+          updateSelect();
+          if (setBlock) {
+            const response = await actions.sendHTML(html, {
+              replace: true,
+              expected: { html: snapshot.html, blockIndex: snapshot.selection.blockIndex },
+            });
+            if (!response?.ok) {
+              throw new Error(`EW could not confirm the DM Set update: ${response?.message || response?.error || 'replacement failed'}. Check the block before retrying.`);
+            }
+          } else {
+            actions.sendHTML(html);
+          }
+          status.setAttribute('role', 'status');
+          status.textContent = `DM Set ${setBlock ? 'updated' : 'sent to EW'}. Wait for EW autosave before publishing.`;
+          return;
+        }
+        if (setBlock) throw new Error('Select an image, mixed-media, or spin set for DM Set, or move the cursor outside it.');
         if (result.isVideo) {
           if (selectedDmImage(snapshot)) {
             throw new Error('Choose a DM Video block or a destination outside DM Image for this video.');

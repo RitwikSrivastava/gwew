@@ -2,6 +2,7 @@
 import mountPanel from './panel.js';
 import loadRepositoryConfig from './config.js';
 import { resolveAssetSelection } from './selection.js';
+import { setTypes } from '../../scripts/dm-sets.js';
 
 async function loadSelector() {
   await new Promise((resolve, reject) => {
@@ -45,10 +46,11 @@ async function init() {
       fields: [{
         element: 'checkbox',
         name: 'type',
-        defaultValue: ['image/*', 'video/*'],
+        defaultValue: ['image/*', 'video/*', ...Object.values(setTypes).map(({ mime }) => mime)],
         options: [
           { label: 'Images', value: 'image/*' },
           { label: 'Videos', value: 'video/*' },
+          ...Object.values(setTypes).map(({ label, mime }) => ({ label: `${label}s`, value: mime })),
         ],
       }],
     }],

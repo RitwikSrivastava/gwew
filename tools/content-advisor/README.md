@@ -64,7 +64,7 @@ The editor and panel can be used side by side without forcing focus into CA.
 The EW panel remains open after CA's Select/completion event so it can be reused.
 Use EW's panel controls to dismiss it; CA's completion callback does not close EW.
 
-Confirmed single-image and single-video selections are accepted. Upload and drag/drop
+Confirmed single-image, single-video, and single-set selections are accepted. Upload and drag/drop
 insertion are not enabled. Invalid/unsupported rendition payloads are rejected
 visibly rather than silently reverting to the original image. For author-tier
 assets, the wrapper checks EW's delivery-approval metadata; the delivery tier itself
@@ -252,6 +252,24 @@ It ranges from 1:4 to 4:1 in 0.25 ratio increments.
 Existing ratios are preserved until adjusted.
 Each slider's **Reset** button removes its override and restores the viewer default.
 See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.
+
+### Insert a media set
+
+Select an image set, mixed-media set, or spin set, then click **Select**.
+The **File Type** filter includes all three multipart MIME types. The wrapper
+reads the primary `dc:format`, including the embedded repository metadata shape,
+and saves a **DM Set** block with a Scene7 set delivery link and **Set Type** row.
+It uses `repo:scene7Domain` and `repo:scene7File`, never a thumbnail rendition
+or the set's path-suffixed OpenAPI ID. Image/video delivery-origin overrides
+do not replace these Scene7 coordinates.
+
+The published block chooses ZoomViewer, MixedMediaViewer, or SpinViewer and
+loads the hosted viewer in a responsive, sandboxed iframe. There is no additional
+set settings UI. Author-tier delivery approval remains required; an explicitly
+incomplete Scene7 publication produces an error instead of inserting a broken set.
+Selecting an existing DM Set replaces its link and type together with guarded
+replacement. Choose a destination outside DM Image and DM Video for a new set.
+See [DM Set](../../blocks/dm-set/README.md) for its contract and supported hosts.
 
 ## Local checks and limits
 

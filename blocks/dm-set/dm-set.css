@@ -1,0 +1,10 @@
+.dm-set iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 0;
+}
+
+.dm-set [role="alert"] {
+  padding: 16px;
+}

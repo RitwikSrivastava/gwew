@@ -32,6 +32,7 @@ export function pictureFromLink(link) {
 
 export function decorateDmImages(root) {
   root.querySelectorAll('a[href]').forEach((link) => {
+    if (link.closest('.dm-set')) return;
     if (link.querySelector('img')) return;
     // Explicit editor images and bare delivery URLs are images, not ordinary CTAs.
     if (link.dataset.editAs !== 'image'

@@ -12,6 +12,11 @@ import { readSmartCrops } from '../scripts/smart-crops.js';
 import { readVideoConfig, validateVideoConfig, videoViewerParams } from '../scripts/video-config.js';
 import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
 import decorateVideo from '../blocks/dm-video/dm-video.js';
+import {
+  readSetType, scene7SetDeliveryUrl, setTypeFromMime, setTypes, setViewerUrl,
+} from '../scripts/dm-sets.js';
+import { selectedDmSet, setBlockHtml } from '../tools/content-advisor/sets.js';
+import decorateSet from '../blocks/dm-set/dm-set.js';
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const rejects = async (run, message) => {
@@ -124,6 +129,215 @@ try {
   await rejects(() => resolveImageSelection(documentedAsset, config), 'Author approval metadata is required');
   await rejects(() => loadRepositoryConfig({ org: 'org', site: 'site' }, async () => new Response('', { status: 403 })), 'Config errors visible');
   passed.push('Authenticated configuration merge and errors');
+
+  const setAsset = (type, overrides = {}) => ({
+    'repo:id': 'urn:aaid:aem:set-test/folder/set',
+    'repo:name': 'Example set',
+    'dc:format': setTypes[type].mime,
+    'repo:scene7Domain': 'https://smartimaging.scene7.com/',
+    'repo:scene7File': 'Scene7SharedAssets/Example set',
+    'repo:scene7FileStatus': 'PublishComplete',
+    ...overrides,
+  });
+  const setConfig = { ...config, tierType: 'delivery' };
+  assert(resolveAssetSelection({
+    ...documentedAsset, 'dc:format': 'application/octet-stream', mimetype: 'image/jpeg',
+  }, setConfig).isImage, 'Non-set assets preserve the existing selector MIME fallback');
+  const setHref = scene7SetDeliveryUrl('https://smartimaging.scene7.com/', 'Scene7SharedAssets/Example set');
+  Object.entries(setTypes).forEach(([type, { mime, viewer }]) => {
+    const selected = resolveAssetSelection(setAsset(type, {
+      mimetype: 'image/png',
+      selectedMedia: [{ apiStyle: 'scene7', base: 'Scene7SharedAssets/thumbnail' }],
+    }), setConfig);
+    assert(selected.isSet && selected.setType === type && !selected.isImage && !selected.isVideo
+      && selected.href === setHref, 'Primary set MIME and Scene7 identity win over thumbnail metadata');
+    const quoted = mime.replace('Multipart/Related; type=', ' MULTIPART/RELATED ; TYPE = "');
+    assert(setTypeFromMime(`${quoted}" `) === type, 'Case, whitespace, and quoted multipart type are supported');
+    assert(
+      new URL(setViewerUrl(selected.href, type)).pathname.endsWith(`/${viewer}.html`),
+      'Each supported MIME selects its Scene7 viewer',
+    );
+  });
+  assert(
+    setTypeFromMime('Multipart/Related; type=application/x-ImageSet; type=application/x-SpinSet') === null,
+    'Ambiguous MIME types are not guessed',
+  );
+  await rejects(() => resolveAssetSelection(setAsset('spinset', {
+    'dc:format': 'Multipart/Related; type=application/x-UnknownSet', mimetype: 'image/png',
+  }), setConfig), 'Unknown primary set MIME does not fall back to a thumbnail image');
+  const embeddedSet = {
+    _embedded: {
+      'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'approved' },
+      'http://ns.adobe.com/adobecloud/rel/metadata/repository': setAsset('spinset'),
+    },
+  };
+  assert(
+    resolveAssetSelection(embeddedSet, config).href === setHref,
+    'Raw repository-query metadata supports a path-suffixed asset ID and retains author approval',
+  );
+  const { _embedded: embeddedMetadata } = embeddedSet;
+  await rejects(() => resolveAssetSelection({
+    ...embeddedSet,
+    _embedded: {
+      ...embeddedMetadata,
+      'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'rejected' },
+    },
+  }, config), 'Set support does not bypass author approval');
+  await rejects(() => resolveAssetSelection(setAsset('spinset', {
+    'repo:scene7FileStatus': 'PublishIncomplete', 'aem:published': false,
+  }), setConfig), 'Unfinished Scene7 publication blocks insertion');
+  await rejects(() => resolveAssetSelection(setAsset('spinset', {
+    'repo:scene7File': undefined,
+  }), setConfig), 'Missing Scene7 set identity is not replaced with an author thumbnail or UUID');
+  await rejects(
+    () => scene7SetDeliveryUrl('https://smartimaging.scene7.com.evil.example/', 'company/set'),
+    'A lookalike Scene7 host is rejected',
+  );
+  await rejects(
+    () => scene7SetDeliveryUrl('https://user:pass@smartimaging.scene7.com/', 'company/set'),
+    'Scene7 credentials are rejected',
+  );
+  await rejects(
+    () => scene7SetDeliveryUrl('https://smartimaging.scene7.com/', 'company/../set'),
+    'Scene7 asset path traversal is rejected',
+  );
+  await rejects(
+    () => setViewerUrl('https://smartimaging.scene7.com/is/image/company/a%2Fset', 'spinset'),
+    'Encoded asset path separators are rejected',
+  );
+  await rejects(
+    () => setViewerUrl(`${setHref}?asset=other`, 'spinset'),
+    'Authored modifiers cannot override set viewer configuration',
+  );
+  const encodedSet = scene7SetDeliveryUrl('http://smartimaging.scene7.com/', 'company/A name & "quote"');
+  assert(
+    new URL(setViewerUrl(encodedSet, 'mixedmediaset')).searchParams.get('asset') === 'company/A name & "quote"',
+    'Asset names are safely encoded and HTTP Scene7 metadata is upgraded',
+  );
+  passed.push('Set MIME classification, embedded metadata, Scene7 identity, approval, publication, and URL validation');
+
+  const setTitle = 'A "set" <not markup> & details';
+  const setHtml = setBlockHtml(setHref, setTitle, 'spinset');
+  fixture.innerHTML = setHtml;
+  decorateDmImages(fixture);
+  assert(
+    fixture.querySelector('a') && !fixture.querySelector('img'),
+    'Page image normalization preserves DM Set links',
+  );
+  assert(
+    fixture.querySelector('a').title === setTitle && !fixture.querySelector('not'),
+    'Set serialization uses safely escaped title text',
+  );
+  const singleCell = fixture.firstElementChild.cloneNode(true);
+  singleCell.firstElementChild.firstElementChild.remove();
+  const extra = document.createElement('div');
+  extra.textContent = 'Extra author content';
+  singleCell.append(extra);
+  const singleCellHtml = setBlockHtml(setHref, setTitle, 'imageset', singleCell);
+  assert(singleCellHtml.includes('Extra author content'), 'One-cell set replacement retains other author rows');
+  const singleCellBlock = new DOMParser().parseFromString(singleCellHtml, 'text/html').querySelector('.dm-set');
+  decorateSet(singleCellBlock);
+  assert(singleCellBlock.querySelector('iframe'), 'One-cell authored set rows also render');
+  decorateSet(fixture.firstElementChild);
+  const setFrame = fixture.querySelector('iframe');
+  const frameUrl = new URL(setFrame.src);
+  assert(
+    frameUrl.pathname.endsWith('/SpinViewer.html') && setFrame.title === setTitle
+    && frameUrl.searchParams.get('asset') === 'Scene7SharedAssets/Example set'
+    && frameUrl.searchParams.get('serverurl') === 'https://smartimaging.scene7.com/is/image/'
+    && setFrame.sandbox.contains('allow-scripts') && setFrame.allowFullscreen,
+    'DM Set renders a titled, sandboxed Scene7 viewer with the actual set identity',
+  );
+  assert(new URL(setViewerUrl(setHref, 'mixedmediaset')).searchParams.get('videoserverurl')
+    === 'https://smartimaging.scene7.com/is/content/', 'Mixed media receives its video content server');
+  setFrame.dispatchEvent(new Event('error'));
+  assert(fixture.querySelector('[role="alert"]'), 'Viewer network failure is surfaced');
+  fixture.innerHTML = setHtml.replace('<div>Set Type</div><div>spinset</div>', '');
+  await rejects(() => decorateSet(fixture.firstElementChild), 'Missing set type is not guessed');
+  fixture.innerHTML = setHtml;
+  const duplicateType = fixture.firstElementChild.lastElementChild.cloneNode(true);
+  fixture.firstElementChild.append(duplicateType);
+  await rejects(
+    () => setBlockHtml(setHref, setTitle, 'imageset', fixture.firstElementChild),
+    'Duplicate set type rows block replacement',
+  );
+  passed.push('DM Set authoring, normalization, safe viewer embedding, mixed-media parameters, and malformed rows');
+
+  fixture.innerHTML = '<p id="status"></p><button id="select" disabled>Select</button>';
+  let setSubscriber;
+  const setUpdates = [];
+  let conflictSet = false;
+  let nextSetResult = resolveAssetSelection(setAsset('imageset'), setConfig);
+  const setPanel = mountPanel({
+    root: fixture,
+    resolveSelection: () => nextSetResult,
+    actions: {
+      subscribeLiveDocument(callback) { setSubscriber = callback; },
+      sendHTML(htmlValue, options) {
+        setUpdates.push({ html: htmlValue, ...options });
+        return Promise.resolve(conflictSet ? { ok: false, error: 'conflict' } : { ok: true });
+      },
+    },
+  });
+  setSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
+  setPanel.handleAssetSelection([setAsset('imageset')]);
+  await setPanel.handleSelection([setAsset('imageset')]);
+  assert(
+    setUpdates.length === 1 && !setUpdates[0].replace && setUpdates[0].html.includes('imageset'),
+    'New set selection sends a complete DM Set block',
+  );
+  const setSnapshot = {
+    editable: true,
+    selection: { blockIndex: 0 },
+    html: setHtml.replace('class="dm-set"', 'class="dm-set wide" data-block-index="97"'),
+  };
+  assert(
+    selectedDmSet(setSnapshot)?.getAttribute('data-block-index') === '97',
+    'DM Set selection uses the EW ordinal, not the instrumented position',
+  );
+  setSubscriber(setSnapshot);
+  await setPanel.handleSelection([setAsset('imageset')]);
+  const updatedSet = new DOMParser().parseFromString(setUpdates[1].html, 'text/html').querySelector('.dm-set');
+  assert(
+    setUpdates[1].replace && setUpdates[1].expected.html === setSnapshot.html
+    && setUpdates[1].expected.blockIndex === 0 && updatedSet.classList.contains('wide')
+    && readSetType(updatedSet) === 'imageset' && !updatedSet.hasAttribute('data-block-index'),
+    'Set replacement atomically updates the type, preserves variants, strips instrumentation, and guards the snapshot',
+  );
+  conflictSet = true;
+  await setPanel.handleSelection([setAsset('imageset')]);
+  assert(
+    fixture.querySelector('#status').textContent.includes('could not confirm')
+    && fixture.querySelector('#status').textContent.includes('conflict'),
+    'A concurrent document conflict is not reported as a successful set update',
+  );
+  conflictSet = false;
+  const setCount = setUpdates.length;
+  setSubscriber({ ...setSnapshot, editable: false });
+  await setPanel.handleSelection([setAsset('imageset')]);
+  assert(setUpdates.length === setCount, 'Read-only set insertion and replacement are blocked');
+  setSubscriber({
+    ...setSnapshot,
+    html: '<div class="dm-image" data-block-index="0"><div><div>Image</div></div></div>',
+  });
+  await setPanel.handleSelection([setAsset('imageset')]);
+  assert(
+    setUpdates.length === setCount && fixture.querySelector('#status').getAttribute('role') === 'alert',
+    'A set cannot replace a selected DM Image',
+  );
+  setSubscriber({
+    ...setSnapshot,
+    html: '<div class="dm-video" data-block-index="0"><div><div>Video</div></div></div>',
+  });
+  await setPanel.handleSelection([setAsset('imageset')]);
+  assert(setUpdates.length === setCount, 'A set cannot replace a selected DM Video');
+  setSubscriber(setSnapshot);
+  nextSetResult = { href: base, isImage: true };
+  await setPanel.handleSelection([documentedAsset]);
+  nextSetResult = { href: base, isVideo: true };
+  await setPanel.handleSelection([documentedAsset]);
+  assert(setUpdates.length === setCount, 'Images and videos cannot overwrite a selected DM Set');
+  passed.push('Set insertion, guarded replacement, concurrency rejection, read-only protection, and cross-type destinations');
 
   const alt = 'A "crop" <not markup> & mountains';
   fixture.innerHTML = imageHtml(crop, alt);
@@ -1055,6 +1269,20 @@ try {
     && readVideoConfig(storedVideo).captions[0].label === viewerConfig.captions[0].label
     && readVideoConfig(storedVideo).transition === viewerConfig.transition, 'Video URL and viewer/caption JSON survive the official EW/DA serialization roundtrip');
   videoDoc.destroy();
+  Object.keys(setTypes).forEach((type) => {
+    const setDoc = new Y.Doc();
+    aem2doc(`<body><main><div>${setBlockHtml(setHref, setTitle, type)}</div></main></body>`, setDoc);
+    const storedSet = new DOMParser().parseFromString(doc2aem(setDoc), 'text/html').querySelector('.dm-set');
+    assert(
+      readSetType(storedSet) === type && storedSet.querySelector('a').getAttribute('href') === setHref
+      && storedSet.querySelector('a').title === setTitle,
+      'Every set type, delivery link, and title survives the official EW/DA serialization roundtrip',
+    );
+    decorateDmImages(storedSet);
+    decorateSet(storedSet);
+    assert(storedSet.querySelector('iframe'), 'Serialized sets render after page image normalization');
+    setDoc.destroy();
+  });
   passed.push('Official EW schema and DA serialization roundtrip (hosted dependencies)');
 
   const frame = document.createElement('iframe');
@@ -1145,6 +1373,14 @@ try {
   assert(props.noWrap === true && props.rail === false, 'CA uses the non-dialog renderer instead of the SDK focus-containing dialog');
   assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('approved') && field.readOnly)), 'Approved-only filter enabled');
   assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('video/*'))), 'Selector includes videos alongside images');
+  Object.values(setTypes).forEach(({ mime }) => {
+    assert(
+      props.filterSchema.some((group) => group.fields.some((field) => (
+        field.defaultValue?.includes(mime) && field.options.some((option) => option.value === mime)
+      ))),
+      'Selector discovers all three set MIME types',
+    );
+  });
   const asset = {
     'repo:id': 'urn:aaid:aem:test',
     'repo:name': 'image.jpg',
@@ -1295,6 +1531,25 @@ try {
   await new Promise((resolve) => { setTimeout(resolve, 50); });
   assert(!childDoc.querySelector('#selector').hidden && childDoc.querySelector('#video-configurator').hidden
     && childDoc.querySelector('#select').disabled, 'Real EW SDK deselection returns to the picker without a stale insert');
+  props.handleAssetSelection([embeddedSet]);
+  childDoc.querySelector('#select').click();
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const timer = setInterval(() => {
+      if (insertions.length === 5 && childDoc.querySelector('#status').textContent.startsWith('DM Set sent')) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() > deadline) {
+        clearInterval(timer);
+        reject(new Error(`Set plugin insertion failed: ${childDoc.querySelector('#status').textContent}`));
+      }
+    }, 20);
+  });
+  const pluginSet = new DOMParser().parseFromString(insertions[4], 'text/html').querySelector('.dm-set');
+  assert(
+    readSetType(pluginSet) === 'spinset' && pluginSet.querySelector('a').getAttribute('href') === setHref,
+    'Full plugin and real EW SDK insert a raw embedded set payload without thumbnail conversion',
+  );
   channel.port1.close();
   editor.remove();
   frame.remove();

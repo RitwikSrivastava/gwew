@@ -24,7 +24,7 @@ export default function mountImageCropEditor(root, options = {}) {
   }
   const section = element('section', '', { class: 'image-crop-editor', 'aria-label': 'Image settings' });
   section.hidden = true;
-  const heading = element('h2', 'Image settings');
+  const heading = element('h2', 'Image settings', { class: 'configurator-heading' });
   const help = element('p', 'Position the crop on the original image below. The preview above shows the result with image adjustments. Drag the rectangle to move it or its corner to resize. Coordinates are whole pixels from the top-left corner of the original image.');
   const status = element('p', '', { role: 'status' });
   const pickerLabel = element('sp-field-label', 'Crop to edit', { for: 'image-crop-name' });
@@ -102,7 +102,7 @@ export default function mountImageCropEditor(root, options = {}) {
   let crops = [];
   let active = '';
   let sourceHref;
-  section.append(heading, element('p', 'Changes apply only to this block. The original DAM asset is unchanged.'), status);
+  section.append(heading, status);
   const settings = mountImageSettings(section, () => {
     onChange();
     if (ready) settings.preview(sourceHref, crops, active);
@@ -175,7 +175,7 @@ export default function mountImageCropEditor(root, options = {}) {
     dirty = false;
     revert.disabled = !delivered.has(active);
     draw();
-    message('Custom crop — applies only to this block.');
+    message('');
   };
   const closeNewCrop = () => {
     newCrop.hidden = true;
@@ -264,7 +264,7 @@ export default function mountImageCropEditor(root, options = {}) {
       commit();
       if (!crops.some((crop) => crop.name === picker.value)) return;
       active = picker.value;
-      message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
+      message(current().crop ? '' : 'Delivered Smart Crop (unchanged).');
       render();
     } catch (error) {
       picker.value = active;
@@ -312,7 +312,7 @@ export default function mountImageCropEditor(root, options = {}) {
     }
     current().crop = validateCropRectangle(crop);
     render();
-    message('Custom crop — applies only to this block.');
+    message('');
     notifyChange();
   });
   const endDrag = () => { drag = undefined; };
@@ -389,7 +389,7 @@ export default function mountImageCropEditor(root, options = {}) {
         render();
         if (preset) message('This image uses a preset. Choose a rendition without a preset to use custom image settings.');
         else if (!crops.length) message('No delivered Smart Crops. Use + to add a custom crop.');
-        else message(current().crop ? 'Custom crop — applies only to this block.' : 'Delivered Smart Crop (unchanged).');
+        else message(current().crop ? '' : 'Delivered Smart Crop (unchanged).');
         notifyChange();
         return true;
       } catch (error) {

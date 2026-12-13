@@ -3,6 +3,7 @@ import { discoverCropRectangles, withCropMetadata } from '../tools/content-advis
 import mountImageCropEditor from '../tools/content-advisor/image-crops.js';
 import decorateImage from '../blocks/dm-image/dm-image.js';
 import mountPanel from '../tools/content-advisor/panel.js';
+import mountVideoConfigurator from '../tools/content-advisor/video.js';
 import {
   imageConfigFromUrl, imageRenditionUrl, readImageConfig, validateImageConfig,
 } from '../scripts/image-config.js';
@@ -829,6 +830,55 @@ try {
     layoutImages.forEach((image) => image.remove());
   }
   passed.push('Exclusive container fitting, reversible monochrome, JSON saves/reopen, fixed/aspect-ratio frames and unchanged automatic height');
+  const panelStyles = document.createElement('link');
+  panelStyles.rel = 'stylesheet';
+  panelStyles.href = '../tools/content-advisor/content-advisor.css';
+  await new Promise((resolve, reject) => {
+    panelStyles.onload = resolve;
+    panelStyles.onerror = reject;
+    document.head.append(panelStyles);
+  });
+  const layoutRoot = document.createElement('div');
+  layoutRoot.className = 'content-advisor';
+  layoutRoot.style.cssText = 'width:320px;height:900px';
+  layoutRoot.innerHTML = '<section id="video-configurator" hidden></section>';
+  fixture.append(layoutRoot);
+  try {
+    mountVideoConfigurator(layoutRoot);
+    const fixedEditor = mountImageCropEditor(layoutRoot, { fetchMetadata });
+    fixedEditor.show(true);
+    await fixedEditor.load(base, saved);
+    const fixedSection = layoutRoot.querySelector('.image-crop-editor');
+    const fixedPreview = fixedSection.querySelector('.image-settings-preview');
+    const scrollingTabs = fixedSection.querySelector('sp-tabs');
+    const headingStyle = (selector) => {
+      const style = getComputedStyle(layoutRoot.querySelector(selector));
+      return ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'marginTop', 'marginBottom']
+        .map((property) => style[property]).join(',');
+    };
+    assert(
+      headingStyle('.image-crop-editor > h2') === headingStyle('#video-configurator > h2'),
+      'Video and image configurator headings have matching typography and spacing',
+    );
+    const previewTop = fixedPreview.getBoundingClientRect().top;
+    scrollingTabs.scrollTop = 200;
+    assert(
+      scrollingTabs.scrollTop > 0 && fixedSection.scrollTop === 0
+      && fixedPreview.getBoundingClientRect().top === previewTop,
+      'Only the controls scroll; the shared preview stays fixed above them',
+    );
+    layoutRoot.style.height = '400px';
+    assert(
+      getComputedStyle(fixedPreview).display === 'none' && scrollingTabs.clientHeight >= 120,
+      'Short panels hide the preview and retain usable control space',
+    );
+    layoutRoot.style.height = '900px';
+    assert(getComputedStyle(fixedPreview).display !== 'none', 'The same preview returns when panel height increases');
+  } finally {
+    layoutRoot.remove();
+    panelStyles.remove();
+  }
+  passed.push('Matching configurator headings, fixed preview, independently scrolling controls and short-panel hiding/restoration');
   const hitTarget = document.createElement('div');
   hitTarget.className = 'dm-image';
   hitTarget.style.cssText = 'position:fixed;left:0;top:0;width:40px;height:40px;z-index:2147483647';

@@ -11,12 +11,11 @@ function node(tag, text, attributes = {}) {
 
 export default function mountImageSettings(section, onChange) {
   let values = {};
-  const preview = node('figure', '', { class: 'image-settings-preview' });
+  const preview = node('figure', '', { class: 'image-settings-preview', 'aria-label': 'Image preview' });
   const previewContext = node('p', '', { class: 'image-settings-preview-context' });
   const previewImage = node('img', '', { alt: 'Image preview with crop and image adjustments' });
   const previewStatus = node('p', '', { role: 'status', class: 'image-settings-preview-status' });
   preview.append(
-    node('figcaption', 'Preview'),
     previewContext,
     previewImage,
     previewStatus,

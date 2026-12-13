@@ -166,7 +166,9 @@ so repeat normalization preserves them. Other blocks keep their existing behavio
 
 Selecting DM Image opens **Image** first, with **Crops** as the second tab.
 One shared output preview sits above both tabs and shows the combined edits,
-identified by the selected crop's actual name. Crops is the original
+identified by the selected crop's actual name. The preview stays fixed while
+the controls below scroll. It hides when the editor is shorter than 440px and
+returns when space is available. Crops is the original
 freeform editor: choose a crop, drag/resize its rectangle or edit visible pixel
 fields, add a crop with **+**, and revert delivered crops. There are no shape,
 lock, zoom or extra reframing controls. Image keeps flip/rotation, brightness,

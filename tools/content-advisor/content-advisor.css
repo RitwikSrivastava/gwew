@@ -76,9 +76,11 @@
   max-height: none;
 }
 
-.content-advisor #video-configurator h2 {
+.content-advisor .configurator-heading {
   margin: 0;
   font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 .content-advisor #video-configurator sp-help-text {

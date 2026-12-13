@@ -137,6 +137,8 @@ metadata; Scene7 delivery remains supported but has no metadata crop editor.
 One output preview sits above **Image** and **Crops** tabs. **Image** opens first.
 The preview stays in the same place and shows crop positioning and image adjustments
 together, regardless of which tab is open. It identifies the crop by its actual name.
+Controls scroll below the fixed preview. When the editor is shorter than 440px,
+the preview hides to leave room for the controls; it returns when space is available.
 Switching tabs retains both drafts; **Save image settings** saves them together
 with the same guarded replacement used for crops.
 

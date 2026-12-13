@@ -313,6 +313,7 @@ export default function mountVideoConfigurator(root) {
   const container = root.querySelector('#video-configurator');
   if (!container) return null;
   const title = document.createElement('h2');
+  title.className = 'configurator-heading';
   title.textContent = 'Video viewer';
   const hint = document.createElement('sp-help-text');
   hint.textContent = 'Use Appearance for colors and sizing, or Behavior for playback and captions. Autoplay with sound may be blocked by the browser.';

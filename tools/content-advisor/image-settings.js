@@ -35,32 +35,6 @@ export default function mountImageSettings(section, onChange) {
   panels.image.append(display);
   const controls = new Map();
   const changed = () => { onChange(); };
-  const fitting = node('fieldset', '', { class: 'image-settings-display image-settings-fitting' });
-  const fitId = `image-container-fit-${crypto.randomUUID()}`;
-  const fitControls = [];
-  fitting.append(node('legend', 'Inside the container'));
-  [['contain', 'Fit inside container', 'Show the entire crop; leave space if needed.'],
-    ['cover', 'Fill container', 'Fill the frame; trim the crop further if needed.']]
-    .forEach(([value, label, description]) => {
-      const option = node('label', '', { class: 'image-settings-fit-option' });
-      const radio = node('input', '', {
-        type: 'radio',
-        name: fitId,
-        value,
-        'data-container-fit': value,
-      });
-      const text = node('span');
-      text.append(node('strong', label), node('span', description));
-      radio.addEventListener('change', () => {
-        if (!radio.checked) return;
-        values.containerFit = radio.value;
-        changed();
-      });
-      option.append(radio, text);
-      fitting.append(option);
-      fitControls.push(radio);
-    });
-  panels.image.prepend(fitting);
   const rotation = node('p', '', { 'data-image-rotation': '', role: 'status' });
   const orientation = node('div', '', { class: 'image-settings-orientation' });
   const orientationButtons = [];
@@ -168,9 +142,8 @@ export default function mountImageSettings(section, onChange) {
   const resetValues = (value) => {
     const config = validateImageConfig(value);
     const defaults = Object.entries(imageAdjustments).map(([key, field]) => [key, field.default]);
-    values = { ...Object.fromEntries(defaults), containerFit: 'contain', ...config };
+    values = { ...Object.fromEntries(defaults), ...config };
     controls.forEach((control, key) => { control.value = values[key]; });
-    fitControls.forEach((control) => { control.checked = control.value === values.containerFit; });
     colorSaturation = 0;
     updateMonochrome();
     tint.checked = Boolean(config.tint);
@@ -179,7 +152,7 @@ export default function mountImageSettings(section, onChange) {
     updateOrientation();
   };
   reset.addEventListener('click', () => { resetValues({}); changed(); });
-  panels.image.append(monochrome, tintField, reset, node('p', 'Reset restores image adjustments and orientation, selects Fit inside container, and removes saved delivery frame fitting. Crop rectangles are unchanged.'));
+  panels.image.append(monochrome, tintField, reset, node('p', 'Reset restores image adjustments and orientation, and removes saved delivery frame fitting. Crop rectangles are unchanged.'));
   let timer;
   let source;
   let entries = [];
@@ -188,7 +161,6 @@ export default function mountImageSettings(section, onChange) {
   const read = () => validateImageConfig({
     ...Object.fromEntries(Object.keys(imageAdjustments).map((key) => [key, values[key]])),
     ...(values.fit ? { fit: values.fit } : {}),
-    containerFit: values.containerFit,
     flip: values.flip || 'none',
     rotate: values.rotate || 0,
     ...(tint.checked ? { tint: color.value } : {}),
@@ -201,7 +173,6 @@ export default function mountImageSettings(section, onChange) {
         ? `Previewing crop "${crop.name}".`
         : 'Preview uses the original image without a crop.';
       const config = imageHasPreset(source) ? null : read();
-      previewImage.style.objectFit = config?.containerFit || 'contain';
       const url = imageRenditionUrl(
         source,
         640,
@@ -230,7 +201,7 @@ export default function mountImageSettings(section, onChange) {
     },
     setDisabled(disabled) {
       enabled = !disabled;
-      [...controls.values(), ...orientationButtons, ...fitControls, tint, color,
+      [...controls.values(), ...orientationButtons, tint, color,
         monochrome, reset, clearFit,
         ...panels.image.querySelectorAll('[data-reset-image-setting]')]
         .forEach((control) => { control.disabled = disabled; });

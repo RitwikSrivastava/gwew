@@ -154,13 +154,9 @@ the **Black and white** toggle, and an optional tint color. Turning the toggle o
 restores the previous saturation in the current draft, or zero when reopening a
 saved black-and-white image. Moving or resetting saturation updates the toggle.
 Individual resets restore each adjustment. These settings apply to every crop.
-**Fit inside container** and **Fill container** are a single, mutually exclusive
-choice. Fit shows the entire selected crop with space if needed; Fill may trim it
-further. Neither reveals pixels outside the selected crop. The component's layout
-defines the frame: no new dimensions or device-size controls are added. With the
-default automatic height, both choices look the same. The panel preview
-demonstrates fitting within its own frame, not the final page dimensions.
-**Reset image settings** selects Fit inside container and restores
+There are no container fitting or device-size controls. The image uses automatic
+height and retains the delivered crop's proportions.
+**Reset image settings** restores
 orientation and adjustments but retains crop rectangles. Neutral modifiers are
 omitted, not sent as zero-valued transformations.
 
@@ -171,17 +167,15 @@ and keeps other adjustments. **Reset image settings** also removes saved fitting
 Global settings are stored in an optional **Image Config** JSON row, for example:
 
 ```json
-{"brightness":25,"saturation":-100,"rotate":90,"opacity":60,"containerFit":"contain"}
+{"brightness":25,"saturation":-100,"rotate":90,"opacity":60}
 ```
 
 Only allowlisted OpenAPI settings are accepted. `opacity` maps to
 `transparency=100-opacity`; tint maps to the verified colorize treatment.
 The row is removed from visible output. Every responsive source receives the
 same adjustments, while crop selection remains breakpoint-specific.
-`containerFit` accepts `contain` or `cover`; it controls CSS `object-fit` and is
-never sent to image delivery or used to generate an output height. For configured
-images, the picture/image occupy the block's available height. A layout can set
-a height or aspect ratio on `.dm-image` to define the frame.
+Retired `containerFit` values remain readable but are ignored and removed when
+settings are saved again. Other image adjustments and crop rectangles are preserved.
 Only legacy
 frame fitting uses the block's 1:1, 4:3 and 16:9 target ratios. Rotation is applied after cropping,
 and custom output widths account for the rotated rectangle's pixel width.
@@ -214,9 +208,8 @@ These are practical art-direction defaults, not universal device standards.
 Ratios belong to the block; names such as `Small` or `Desktop` have no special
 meaning. Each breakpoint uses the closest available aspect ratio, comparing
 relative ratio distance. Equal-ratio candidates prefer the higher-resolution
-crop. One crop may serve several breakpoints. With automatic height, the image
-retains the delivered crop's natural aspect ratio. Fill may trim it further
-when the component layout defines a different-shaped frame.
+crop. One crop may serve several breakpoints. The image uses automatic height
+and retains the delivered crop's natural aspect ratio.
 
 For the sample asset, 1:1 selects Small (400x400), 4:3 selects Medium (700x525),
 and 16:9 selects Large (1260x720, 7:4 being the closest available ratio).

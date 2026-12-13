@@ -8,29 +8,6 @@
   height: auto;
 }
 
-.dm-image[data-container-fit] {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-}
-
-.dm-image[data-container-fit] picture {
-  min-width: 0;
-  min-height: 0;
-}
-
-.dm-image[data-container-fit] picture,
-.dm-image[data-container-fit] img {
-  height: 100%;
-}
-
-.dm-image[data-container-fit="contain"] img {
-  object-fit: contain;
-}
-
-.dm-image[data-container-fit="cover"] img {
-  object-fit: cover;
-}
-
 body.quick-edit .dm-image picture {
   pointer-events: none;
 }

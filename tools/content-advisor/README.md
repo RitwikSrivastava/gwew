@@ -177,17 +177,13 @@ Turning Black and white off restores the previous draft saturation (zero after
 reopening a saved monochrome image). Saturation changes keep the toggle in sync.
 Changes remain drafts across tabs. Crops shows the original image as a positioning
 canvas; the shared preview remains independent of the tabs and always shows the
-delivered result. **Fit inside container** and **Fill container** form one exclusive
-choice in Image. Fit shows the whole crop with space if necessary; Fill may trim
-it further. These use the component's existing layout through CSS `object-fit`,
-not new delivery ratios or size controls. With automatic height, both look the
-same. The preview demonstrates fitting inside its own frame; the page layout
-determines the final frame. No screen-size selectors are added.
+delivered result. There are no container fitting or screen-size controls.
+The image keeps the delivered crop's proportions with automatic height.
 
 Previously saved fitting is preserved with a notice in Image. **Use crop proportions**
 removes only that fitting; **Reset image settings** removes it along with other image
-adjustments, and selects Fit inside container. Container fitting is saved as
-`containerFit: "contain"` or `"cover"` and never sent as an image delivery command.
+adjustments. Retired `containerFit` values remain readable but are ignored and
+removed on the next save, preserving other image adjustments and crop rectangles.
 
 **Save image settings** atomically saves Smart Crops and an allowlisted
 **Image Config** JSON row. Configuration applies to all responsive sources.

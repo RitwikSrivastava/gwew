@@ -57,7 +57,6 @@ export default function decorate(block) {
     throw new Error('DM Image requires an HTTPS image delivery URL.');
   }
   block.replaceChildren(picture);
-  if (config?.containerFit) block.dataset.containerFit = config.containerFit;
   img.dataset.smartCrops = JSON.stringify(crops);
   if (config) img.dataset.imageConfig = JSON.stringify(config);
   img.loading = 'lazy';

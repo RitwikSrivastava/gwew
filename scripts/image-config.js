@@ -44,7 +44,9 @@ export function validateImageConfig(value) {
         result.tint = setting.toLowerCase();
       } else {
         if (!choices[key].includes(setting)) throw new Error(`Unsupported image ${key}.`);
-        if (key === 'containerFit' || setting !== choices[key][0]) result[key] = setting;
+        // Accept retired container fitting without applying or resaving it.
+        if (key === 'containerFit') return;
+        if (setting !== choices[key][0]) result[key] = setting;
       }
     }
   });
@@ -121,7 +123,7 @@ export function imageRenditionUrl(href, width, crop, value, ratio) {
   params.push(`${widthKey}=${outputWidth}`);
   if (config && !preset) {
     Object.entries(config).forEach(([key, setting]) => {
-      if (key === 'fit' || key === 'containerFit') return;
+      if (key === 'fit') return;
       if (key === 'opacity') params.push(`transparency=${100 - setting}`);
       else if (key === 'tint') params.push(`colorize=${setting.slice(1)},autobrightness,50`);
       else params.push(`${key}=${setting}`);

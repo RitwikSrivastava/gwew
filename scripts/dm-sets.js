@@ -21,12 +21,12 @@ export function setTypeFromMime(value) {
   return Object.hasOwn(setTypes, type) ? type : null;
 }
 
-function scene7Url(value) {
+function scene7Url(value, allowSearch = false) {
   if (typeof value !== 'string') throw new Error('The selected set needs a Scene7 delivery domain and URL.');
   const url = new URL(value);
   if (url.protocol === 'http:') url.protocol = 'https:';
   if (url.protocol !== 'https:' || url.username || url.password || url.port
-    || url.search || url.hash || !/(?:^|\.)scene7\.com$/i.test(url.hostname)) {
+    || (!allowSearch && url.search) || url.hash || !/(?:^|\.)scene7\.com$/i.test(url.hostname)) {
     throw new Error('DM Set requires an HTTPS Scene7 URL without credentials, a port, or modifiers.');
   }
   return url;
@@ -55,14 +55,30 @@ export function scene7SetDeliveryUrl(domain, file) {
 
 export function setViewerConfig(href, type) {
   if (!Object.hasOwn(setTypes, type)) throw new Error('DM Set has an unsupported set type.');
-  const url = scene7Url(href);
-  if (!url.pathname.startsWith('/is/image/')) {
-    throw new Error('DM Set requires a Scene7 image-serving set URL.');
-  }
-  const file = url.pathname.slice('/is/image/'.length).split('/').map(decodeURIComponent);
-  if (file.some((part) => part.includes('/'))) throw new Error('Invalid encoded Scene7 asset path.');
-  const asset = assetPath(file.join('/')).join('/');
+  const url = scene7Url(href, true);
   const { viewer } = setTypes[type];
+  let asset;
+  if (url.pathname.startsWith('/is/image/') && !url.search) {
+    const file = url.pathname.slice('/is/image/'.length).split('/').map(decodeURIComponent);
+    if (file.some((part) => part.includes('/'))) throw new Error('Invalid encoded Scene7 asset path.');
+    asset = file.join('/');
+  } else if (url.pathname === `/s7viewers/html5/${viewer}.html`) {
+    const servers = {
+      serverurl: `${url.origin}/is/image/`,
+      contenturl: `${url.origin}/is/content/`,
+      ...(type === 'mixedmediaset' ? { videoserverurl: `${url.origin}/is/content/` } : {}),
+    };
+    if ([...url.searchParams.keys()].some((name) => (name !== 'asset' && !Object.hasOwn(servers, name))
+      || url.searchParams.getAll(name).length !== 1)
+      || Object.entries(servers).some(([name, value]) => url.searchParams.has(name)
+        && url.searchParams.get(name) !== value)) {
+      throw new Error('DM Set requires unique viewer parameters and matching Scene7 servers.');
+    }
+    asset = url.searchParams.get('asset');
+  } else {
+    throw new Error('DM Set requires a matching Scene7 viewer URL or a legacy image-serving set URL.');
+  }
+  asset = assetPath(asset).join('/');
   const params = {
     asset,
     serverurl: `${url.origin}/is/image/`,
@@ -74,6 +90,13 @@ export function setViewerConfig(href, type) {
     scriptUrl: new URL(`/s7viewers/html5/js/${viewer}.js`, url.origin).href,
     params,
   };
+}
+
+export function setViewerUrl(href, type) {
+  const { viewer, scriptUrl, params } = setViewerConfig(href, type);
+  const url = new URL(`/s7viewers/html5/${viewer}.html`, scriptUrl);
+  Object.entries(params).forEach(([name, value]) => url.searchParams.set(name, value));
+  return url.href;
 }
 
 export function readSetType(block) {

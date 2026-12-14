@@ -1,4 +1,4 @@
-import { readSetType, setViewerConfig } from '../../scripts/dm-sets.js';
+import { readSetType, setViewerUrl } from '../../scripts/dm-sets.js';
 
 export function selectedDmSet(snapshot) {
   const index = snapshot?.selection?.blockIndex;
@@ -9,7 +9,7 @@ export function selectedDmSet(snapshot) {
 }
 
 export function setBlockHtml(href, title, type, block) {
-  setViewerConfig(href, type);
+  const viewerHref = setViewerUrl(href, type);
   const clone = block ? block.cloneNode(true) : document.createElement('div');
   clone.classList.add('dm-set');
   const types = [...clone.children].filter((row) => row.children.length === 2
@@ -28,9 +28,9 @@ export function setBlockHtml(href, title, type, block) {
     throw new Error('DM Set needs a single set cell or a labeled Set row.');
   }
   const link = document.createElement('a');
-  link.href = href;
+  link.href = viewerHref;
   link.title = title;
-  link.textContent = href;
+  link.textContent = viewerHref;
   cells[cells.length - 1].replaceChildren(link);
   const typeRow = types[0] || document.createElement('div');
   const label = document.createElement('div');

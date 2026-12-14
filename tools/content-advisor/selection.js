@@ -3,7 +3,7 @@ import {
   buildDeliveryUrl, buildDmUrl, getAssetAlt, getDmApprovalStatus,
 } from 'https://da.live/nx2/utils/aem-assets/urls.js';
 import { videoDeliveryUrl } from '../../scripts/video-config.js';
-import { scene7SetDeliveryUrl, setTypeFromMime } from '../../scripts/dm-sets.js';
+import { scene7SetDeliveryUrl, setTypeFromMime, setViewerUrl } from '../../scripts/dm-sets.js';
 
 export function assetMetadata(selection) {
   const { _embedded: embedded } = selection || {};
@@ -57,7 +57,7 @@ export function resolveAssetSelection(selection, config) {
       throw new Error('The selected set has not finished publishing to Scene7. Publish it before inserting.');
     }
     return {
-      href: scene7SetDeliveryUrl(normalized['repo:scene7Domain'], normalized['repo:scene7File']),
+      href: setViewerUrl(scene7SetDeliveryUrl(normalized['repo:scene7Domain'], normalized['repo:scene7File']), setType),
       isImage: false,
       isVideo: false,
       isSet: true,

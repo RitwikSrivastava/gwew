@@ -13,7 +13,7 @@ import { readVideoConfig, validateVideoConfig, videoViewerParams } from '../scri
 import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
 import decorateVideo from '../blocks/dm-video/dm-video.js';
 import {
-  readSetType, scene7SetDeliveryUrl, setTypeFromMime, setTypes, setViewerConfig,
+  readSetType, scene7SetDeliveryUrl, setTypeFromMime, setTypes, setViewerConfig, setViewerUrl,
 } from '../scripts/dm-sets.js';
 import { selectedDmSet, setBlockHtml } from '../tools/content-advisor/sets.js';
 import decorateSet from '../blocks/dm-set/dm-set.js';
@@ -144,18 +144,24 @@ try {
     ...documentedAsset, 'dc:format': 'application/octet-stream', mimetype: 'image/jpeg',
   }, setConfig).isImage, 'Non-set assets preserve the existing selector MIME fallback');
   const setHref = scene7SetDeliveryUrl('https://smartimaging.scene7.com/', 'Scene7SharedAssets/Example set');
+  const setLink = setViewerUrl(setHref, 'spinset');
   Object.entries(setTypes).forEach(([type, { mime, viewer }]) => {
     const selected = resolveAssetSelection(setAsset(type, {
       mimetype: 'image/png',
       selectedMedia: [{ apiStyle: 'scene7', base: 'Scene7SharedAssets/thumbnail' }],
     }), setConfig);
     assert(selected.isSet && selected.setType === type && !selected.isImage && !selected.isVideo
-      && selected.href === setHref, 'Primary set MIME and Scene7 identity win over thumbnail metadata');
+      && selected.href === setViewerUrl(setHref, type), 'Primary set MIME and Scene7 identity produce the hosted viewer URL');
     const quoted = mime.replace('Multipart/Related; type=', ' MULTIPART/RELATED ; TYPE = "');
     assert(setTypeFromMime(`${quoted}" `) === type, 'Case, whitespace, and quoted multipart type are supported');
     assert(
       new URL(setViewerConfig(selected.href, type).scriptUrl).pathname.endsWith(`/js/${viewer}.js`),
       'Each supported MIME selects its Scene7 viewer',
+    );
+    assert(
+      setViewerConfig(selected.href, type).params.asset === 'Scene7SharedAssets/Example set'
+      && setViewerUrl(selected.href, type) === selected.href,
+      'Every hosted viewer URL roundtrips to the same asset, SDK, and canonical link',
     );
   });
   assert(
@@ -172,7 +178,7 @@ try {
     },
   };
   assert(
-    resolveAssetSelection(embeddedSet, config).href === setHref,
+    resolveAssetSelection(embeddedSet, config).href === setLink,
     'Raw repository-query metadata supports a path-suffixed asset ID and published set selection',
   );
   const { _embedded: embeddedMetadata } = embeddedSet;
@@ -186,7 +192,7 @@ try {
     },
   };
   assert(
-    resolveAssetSelection(unapprovedPublishedSet, config).href === setHref,
+    resolveAssetSelection(unapprovedPublishedSet, config).href === setLink,
     'Published sets do not require DAM approval or delivery activation',
   );
   Object.keys(setTypes).forEach((type) => {
@@ -233,6 +239,29 @@ try {
     setViewerConfig(encodedSet, 'mixedmediaset').params.asset === 'company/A name & "quote"',
     'Asset names are safely encoded and HTTP Scene7 metadata is upgraded',
   );
+  assert(setViewerConfig(setViewerUrl(encodedSet, 'mixedmediaset'), 'mixedmediaset').params.asset
+    === 'company/A name & "quote"', 'Hosted viewer query encoding preserves special asset characters');
+  const minimalViewer = new URL(setLink);
+  minimalViewer.search = '';
+  minimalViewer.searchParams.set('asset', 'Scene7SharedAssets/Example set');
+  assert(
+    setViewerUrl(minimalViewer.href, 'spinset') === setLink,
+    'A hosted viewer with only the asset parameter receives matching server defaults',
+  );
+  await rejects(() => setViewerConfig(setLink, 'imageset'), 'Viewer and authored Set Type must agree');
+  await Promise.all([
+    ['asset', 'other/set'],
+    ['serverurl', 'https://evil.example/is/image/'],
+    ['config', 'other/preset'],
+  ].map(([name, value]) => {
+    const invalidViewer = new URL(setLink);
+    if (name === 'asset') invalidViewer.searchParams.append(name, value);
+    else invalidViewer.searchParams.set(name, value);
+    return rejects(
+      () => setViewerConfig(invalidViewer.href, 'spinset'),
+      'Duplicate assets, foreign servers, and unsupported viewer overrides are rejected',
+    );
+  }));
   passed.push('Set MIME classification, embedded metadata, Scene7 identity, approval, publication, and URL validation');
 
   const setTitle = 'A "set" <not markup> & details';
@@ -306,6 +335,9 @@ try {
       && setContainers[0].id !== setContainers[1].id && setLoaders.length === 1
       && setLoaders[0] === 'https://smartimaging.scene7.com/s7viewers/html5/js/SpinViewer.js'
       && setContainers[0].getAttribute('aria-label') === setTitle
+      && fixture.querySelector('.dm-set-link a').getAttribute('href') === setLink
+      && fixture.querySelector('.dm-set-link a').textContent === `Open ${setTitle}`
+      && fixture.querySelector('.dm-set-link a').rel.includes('noopener')
       && setEmbeds.every((embed) => embed.viewer === 'SpinViewer'
         && embed.params.asset === 'Scene7SharedAssets/Example set'
         && embed.params.serverurl === 'https://smartimaging.scene7.com/is/image/'
@@ -325,13 +357,23 @@ try {
     fixture.append(singleCellBlock);
     await singleCellBlock.querySelector('.dm-set-player').ready;
     assert(setEmbeds.length === 5 && setLoaders.length === 3, 'Reconnecting a set initializes a fresh instance without reloading its SDK');
+    const legacySet = new DOMParser().parseFromString(setHtml, 'text/html').querySelector('.dm-set');
+    legacySet.querySelector('a').href = setHref;
+    fixture.append(legacySet);
+    await decorateSet(legacySet);
+    assert(
+      legacySet.querySelector('.mock-set-viewer')
+      && legacySet.querySelector('.dm-set-link a').getAttribute('href') === setLink,
+      'Legacy image-serving set links still render and expose a hosted viewer click-through',
+    );
     fixture.replaceChildren();
 
     const retrySetHtml = setBlockHtml(setHref.replace('smartimaging', 'retry'), setTitle, 'spinset');
     failSetLoader = true;
     fixture.innerHTML = retrySetHtml;
     await decorateSet(fixture.firstElementChild);
-    assert(fixture.querySelector('[role="alert"]'), 'Set SDK network failures are surfaced');
+    assert(fixture.querySelector('[role="alert"]')
+      && fixture.querySelector('.dm-set-link a').getAttribute('href') === setViewerUrl(setHref.replace('smartimaging', 'retry'), 'spinset'), 'Set SDK failures retain a usable hosted viewer link');
     failSetLoader = false;
     fixture.innerHTML = retrySetHtml;
     await decorateSet(fixture.firstElementChild);
@@ -1381,7 +1423,8 @@ try {
     aem2doc(`<body><main><div>${setBlockHtml(setHref, setTitle, type)}</div></main></body>`, setDoc);
     const storedSet = new DOMParser().parseFromString(doc2aem(setDoc), 'text/html').querySelector('.dm-set');
     assert(
-      readSetType(storedSet) === type && storedSet.querySelector('a').getAttribute('href') === setHref
+      readSetType(storedSet) === type
+      && storedSet.querySelector('a').getAttribute('href') === setViewerUrl(setHref, type)
       && storedSet.querySelector('a').title === setTitle,
       'Every set type, delivery link, and title survives the official EW/DA serialization roundtrip',
     );
@@ -1765,7 +1808,7 @@ try {
   });
   const pluginSet = new DOMParser().parseFromString(insertions[4], 'text/html').querySelector('.dm-set');
   assert(
-    readSetType(pluginSet) === 'spinset' && pluginSet.querySelector('a').getAttribute('href') === setHref,
+    readSetType(pluginSet) === 'spinset' && pluginSet.querySelector('a').getAttribute('href') === setLink,
     'Full plugin and real EW SDK insert a published, unapproved set without thumbnail conversion',
   );
   channel.port1.close();

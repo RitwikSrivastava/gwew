@@ -275,14 +275,17 @@ See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtim
 Select an image set, mixed-media set, or spin set, then click **Select**.
 The **File Type** filter includes all three multipart MIME types. The wrapper
 reads the primary `dc:format`, including the embedded repository metadata shape,
-and saves a **DM Set** block with a Scene7 set delivery link and **Set Type** row.
+and saves a **DM Set** block with a hosted Scene7 viewer link and **Set Type** row.
 It uses `repo:scene7Domain` and `repo:scene7File`, never a thumbnail rendition
 or the set's path-suffixed OpenAPI ID. Image/video delivery-origin overrides
 do not replace these Scene7 coordinates.
 
 The published block chooses ZoomViewer, MixedMediaViewer, or SpinViewer and
-keeps the Scene7 asset URL in the **Set** row, then initializes the hosted JavaScript
+keeps the hosted viewer URL in the **Set** row, then initializes the hosted JavaScript
 viewer in a responsive inline container, like DM Video, rather than an iframe.
+An authored-title **Open media set** link remains below the viewer, even on loading
+failure, and opens the hosted viewer in a new tab. Existing image-serving set links
+remain supported and are converted to viewer URLs on the next CCA save.
 There is no additional
 set settings UI. Sets require `repo:scene7FileStatus: PublishComplete`, not
 `dam:assetStatus: approved` or a delivery activation target. Missing or incomplete

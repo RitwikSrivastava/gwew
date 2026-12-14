@@ -9,3 +9,7 @@
 .dm-set [role="alert"] {
   padding: 16px;
 }
+
+.dm-set .dm-set-link {
+  margin: 8px 0;
+}

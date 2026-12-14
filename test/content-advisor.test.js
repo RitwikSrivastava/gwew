@@ -13,7 +13,7 @@ import { readVideoConfig, validateVideoConfig, videoViewerParams } from '../scri
 import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
 import decorateVideo from '../blocks/dm-video/dm-video.js';
 import {
-  readSetType, scene7SetDeliveryUrl, setTypeFromMime, setTypes, setViewerUrl,
+  readSetType, scene7SetDeliveryUrl, setTypeFromMime, setTypes, setViewerConfig,
 } from '../scripts/dm-sets.js';
 import { selectedDmSet, setBlockHtml } from '../tools/content-advisor/sets.js';
 import decorateSet from '../blocks/dm-set/dm-set.js';
@@ -154,7 +154,7 @@ try {
     const quoted = mime.replace('Multipart/Related; type=', ' MULTIPART/RELATED ; TYPE = "');
     assert(setTypeFromMime(`${quoted}" `) === type, 'Case, whitespace, and quoted multipart type are supported');
     assert(
-      new URL(setViewerUrl(selected.href, type)).pathname.endsWith(`/${viewer}.html`),
+      new URL(setViewerConfig(selected.href, type).scriptUrl).pathname.endsWith(`/js/${viewer}.js`),
       'Each supported MIME selects its Scene7 viewer',
     );
   });
@@ -221,16 +221,16 @@ try {
     'Scene7 asset path traversal is rejected',
   );
   await rejects(
-    () => setViewerUrl('https://smartimaging.scene7.com/is/image/company/a%2Fset', 'spinset'),
+    () => setViewerConfig('https://smartimaging.scene7.com/is/image/company/a%2Fset', 'spinset'),
     'Encoded asset path separators are rejected',
   );
   await rejects(
-    () => setViewerUrl(`${setHref}?asset=other`, 'spinset'),
+    () => setViewerConfig(`${setHref}?asset=other`, 'spinset'),
     'Authored modifiers cannot override set viewer configuration',
   );
   const encodedSet = scene7SetDeliveryUrl('http://smartimaging.scene7.com/', 'company/A name & "quote"');
   assert(
-    new URL(setViewerUrl(encodedSet, 'mixedmediaset')).searchParams.get('asset') === 'company/A name & "quote"',
+    setViewerConfig(encodedSet, 'mixedmediaset').params.asset === 'company/A name & "quote"',
     'Asset names are safely encoded and HTTP Scene7 metadata is upgraded',
   );
   passed.push('Set MIME classification, embedded metadata, Scene7 identity, approval, publication, and URL validation');
@@ -255,22 +255,110 @@ try {
   const singleCellHtml = setBlockHtml(setHref, setTitle, 'imageset', singleCell);
   assert(singleCellHtml.includes('Extra author content'), 'One-cell set replacement retains other author rows');
   const singleCellBlock = new DOMParser().parseFromString(singleCellHtml, 'text/html').querySelector('.dm-set');
-  decorateSet(singleCellBlock);
-  assert(singleCellBlock.querySelector('iframe'), 'One-cell authored set rows also render');
-  decorateSet(fixture.firstElementChild);
-  const setFrame = fixture.querySelector('iframe');
-  const frameUrl = new URL(setFrame.src);
-  assert(
-    frameUrl.pathname.endsWith('/SpinViewer.html') && setFrame.title === setTitle
-    && frameUrl.searchParams.get('asset') === 'Scene7SharedAssets/Example set'
-    && frameUrl.searchParams.get('serverurl') === 'https://smartimaging.scene7.com/is/image/'
-    && setFrame.sandbox.contains('allow-scripts') && setFrame.allowFullscreen,
-    'DM Set renders a titled, sandboxed Scene7 viewer with the actual set identity',
-  );
-  assert(new URL(setViewerUrl(setHref, 'mixedmediaset')).searchParams.get('videoserverurl')
-    === 'https://smartimaging.scene7.com/is/content/', 'Mixed media receives its video content server');
-  setFrame.dispatchEvent(new Event('error'));
-  assert(fixture.querySelector('[role="alert"]'), 'Viewer network failure is surfaced');
+  const appendSetHead = document.head.append.bind(document.head);
+  const originalSetViewers = window.s7viewers;
+  const setEmbeds = [];
+  const setLoaders = [];
+  let disposedSets = 0;
+  let failSetLoader = false;
+  let failSetInit = false;
+  let holdSetLoader = false;
+  let finishSetLoader;
+  const mockSetViewers = Object.fromEntries(Object.values(setTypes).map(({ viewer }) => [
+    viewer,
+    function MockSetViewer(options) {
+      setEmbeds.push({ ...options, viewer });
+      const element = document.createElement('div');
+      return {
+        init() {
+          if (failSetInit) throw new Error('Set initialization failed');
+          element.className = 'mock-set-viewer';
+          element.dataset.viewer = viewer;
+          document.getElementById(options.containerId).replaceChildren(element);
+        },
+        dispose() { element.remove(); disposedSets += 1; },
+      };
+    },
+  ]));
+  document.head.append = (...elements) => {
+    elements.forEach((element) => {
+      if (element.tagName !== 'SCRIPT' || !element.src.includes('/s7viewers/html5/js/')) {
+        appendSetHead(element);
+        return;
+      }
+      setLoaders.push(element.src);
+      window.s7viewers = mockSetViewers;
+      if (holdSetLoader) finishSetLoader = element.onload;
+      else queueMicrotask(() => (failSetLoader ? element.onerror() : element.onload()));
+    });
+  };
+  try {
+    await decorateSet(singleCellBlock);
+    assert(singleCellBlock.querySelector('.dm-set-player') && !singleCellBlock.querySelector('iframe')
+      && !setEmbeds.length, 'One-cell EW replacement decoration defers initialization until mounting');
+    await decorateSet(fixture.firstElementChild);
+    const secondSpin = new DOMParser().parseFromString(setHtml, 'text/html').querySelector('.dm-set');
+    fixture.append(secondSpin);
+    await decorateSet(secondSpin);
+    const setContainers = [...fixture.querySelectorAll('.dm-set-player')];
+    assert(
+      !fixture.querySelector('iframe') && setContainers.length === 2
+      && setContainers[0].id !== setContainers[1].id && setLoaders.length === 1
+      && setLoaders[0] === 'https://smartimaging.scene7.com/s7viewers/html5/js/SpinViewer.js'
+      && setContainers[0].getAttribute('aria-label') === setTitle
+      && setEmbeds.every((embed) => embed.viewer === 'SpinViewer'
+        && embed.params.asset === 'Scene7SharedAssets/Example set'
+        && embed.params.serverurl === 'https://smartimaging.scene7.com/is/image/'
+        && embed.params.contenturl === 'https://smartimaging.scene7.com/is/content/'),
+      'Concurrent sets use unique, titled inline containers and one shared SDK script with the actual set identity',
+    );
+    fixture.append(singleCellBlock);
+    await singleCellBlock.querySelector('.dm-set-player').ready;
+    const mixedBlock = new DOMParser().parseFromString(setBlockHtml(setHref, setTitle, 'mixedmediaset'), 'text/html').querySelector('.dm-set');
+    fixture.append(mixedBlock);
+    await decorateSet(mixedBlock);
+    assert(setEmbeds[2].viewer === 'ZoomViewer' && setEmbeds[3].viewer === 'MixedMediaViewer'
+      && setEmbeds[3].params.videoserverurl === 'https://smartimaging.scene7.com/is/content/'
+      && setLoaders.length === 3, 'All three set types initialize their SDK and mixed media receives its video server');
+    fixture.replaceChildren();
+    assert(disposedSets === 4, 'Removing inline sets disposes every viewer');
+    fixture.append(singleCellBlock);
+    await singleCellBlock.querySelector('.dm-set-player').ready;
+    assert(setEmbeds.length === 5 && setLoaders.length === 3, 'Reconnecting a set initializes a fresh instance without reloading its SDK');
+    fixture.replaceChildren();
+
+    const retrySetHtml = setBlockHtml(setHref.replace('smartimaging', 'retry'), setTitle, 'spinset');
+    failSetLoader = true;
+    fixture.innerHTML = retrySetHtml;
+    await decorateSet(fixture.firstElementChild);
+    assert(fixture.querySelector('[role="alert"]'), 'Set SDK network failures are surfaced');
+    failSetLoader = false;
+    fixture.innerHTML = retrySetHtml;
+    await decorateSet(fixture.firstElementChild);
+    assert(fixture.querySelector('.mock-set-viewer') && setLoaders.length === 5, 'A failed set SDK load can be retried');
+    failSetInit = true;
+    fixture.innerHTML = setHtml;
+    await decorateSet(fixture.firstElementChild);
+    assert(fixture.querySelector('[role="alert"]'), 'Set initialization failures are surfaced');
+    failSetInit = false;
+
+    holdSetLoader = true;
+    fixture.innerHTML = setBlockHtml(setHref.replace('smartimaging', 'pending'), setTitle, 'spinset');
+    const pendingSet = fixture.firstElementChild;
+    const pendingInitialization = decorateSet(pendingSet);
+    const embedsBeforeRemoval = setEmbeds.length;
+    fixture.replaceChildren();
+    finishSetLoader();
+    await pendingInitialization;
+    assert(setEmbeds.length === embedsBeforeRemoval, 'A set removed while loading its SDK does not initialize a stale viewer');
+    fixture.append(pendingSet);
+    await pendingSet.querySelector('.dm-set-player').ready;
+    assert(setEmbeds.length === embedsBeforeRemoval + 1, 'Remounting after a delayed load initializes only the current container');
+    fixture.replaceChildren();
+  } finally {
+    document.head.append = appendSetHead;
+    window.s7viewers = originalSetViewers;
+  }
   fixture.innerHTML = setHtml.replace('<div>Set Type</div><div>spinset</div>', '');
   await rejects(() => decorateSet(fixture.firstElementChild), 'Missing set type is not guessed');
   fixture.innerHTML = setHtml;
@@ -280,7 +368,7 @@ try {
     () => setBlockHtml(setHref, setTitle, 'imageset', fixture.firstElementChild),
     'Duplicate set type rows block replacement',
   );
-  passed.push('DM Set authoring, normalization, safe viewer embedding, mixed-media parameters, and malformed rows');
+  passed.push('DM Set authoring, inline SDK embedding, shared loaders, deferred mounting, disposal, failures, and malformed rows');
 
   fixture.innerHTML = '<p id="status"></p><button id="select" disabled>Select</button>';
   let setSubscriber;
@@ -1288,7 +1376,7 @@ try {
     && readVideoConfig(storedVideo).captions[0].label === viewerConfig.captions[0].label
     && readVideoConfig(storedVideo).transition === viewerConfig.transition, 'Video URL and viewer/caption JSON survive the official EW/DA serialization roundtrip');
   videoDoc.destroy();
-  Object.keys(setTypes).forEach((type) => {
+  await Promise.all(Object.keys(setTypes).map(async (type) => {
     const setDoc = new Y.Doc();
     aem2doc(`<body><main><div>${setBlockHtml(setHref, setTitle, type)}</div></main></body>`, setDoc);
     const storedSet = new DOMParser().parseFromString(doc2aem(setDoc), 'text/html').querySelector('.dm-set');
@@ -1298,10 +1386,13 @@ try {
       'Every set type, delivery link, and title survives the official EW/DA serialization roundtrip',
     );
     decorateDmImages(storedSet);
-    decorateSet(storedSet);
-    assert(storedSet.querySelector('iframe'), 'Serialized sets render after page image normalization');
+    await decorateSet(storedSet);
+    assert(
+      storedSet.querySelector('.dm-set-player') && !storedSet.querySelector('iframe'),
+      'Serialized sets retain their asset URL and render an inline player after page image normalization',
+    );
     setDoc.destroy();
-  });
+  }));
   passed.push('Official EW schema and DA serialization roundtrip (hosted dependencies)');
 
   const frame = document.createElement('iframe');

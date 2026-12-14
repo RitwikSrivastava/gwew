@@ -1,23 +1,79 @@
-import { readSetType, setTypes, setViewerUrl } from '../../scripts/dm-sets.js';
+import { readSetType, setTypes, setViewerConfig } from '../../scripts/dm-sets.js';
 
-export default function decorate(block) {
+const viewerLoaders = new Map();
+
+class SetPlayer extends HTMLElement {
+  connectedCallback() {
+    if (this.ownerDocument === document && this.initialize && !this.ready) {
+      this.attempt = {};
+      this.ready = this.initialize(this.attempt);
+    }
+  }
+
+  disconnectedCallback() {
+    this.attempt = null;
+    this.ready = null;
+    this.viewer?.dispose?.();
+    this.viewer = null;
+  }
+}
+
+if (!customElements.get('dm-set-player')) {
+  customElements.define('dm-set-player', SetPlayer);
+}
+
+function loadViewer({ scriptUrl, viewer }) {
+  if (!viewerLoaders.has(scriptUrl)) {
+    const script = document.createElement('script');
+    script.src = scriptUrl;
+    const loaded = new Promise((resolve, reject) => {
+      script.onload = () => {
+        const Viewer = window.s7viewers?.[viewer];
+        if (typeof Viewer === 'function') resolve(Viewer);
+        else reject(new Error('The Scene7 set viewer is unavailable.'));
+      };
+      script.onerror = () => reject(new Error('The Scene7 set viewer could not be loaded.'));
+    }).catch((error) => {
+      viewerLoaders.delete(scriptUrl);
+      script.remove();
+      throw error;
+    });
+    viewerLoaders.set(scriptUrl, loaded);
+    document.head.append(script);
+  }
+  return viewerLoaders.get(scriptUrl);
+}
+
+export default async function decorate(block) {
   const type = readSetType(block);
   const row = [...block.children].find((item) => item.children.length !== 2
     || item.firstElementChild.textContent.trim().toLowerCase() !== 'set type');
   const link = row?.querySelector('a[href]');
   if (!link) throw new Error('DM Set requires a Scene7 set delivery link.');
-  const frame = document.createElement('iframe');
-  frame.src = setViewerUrl(link.getAttribute('href'), type);
-  frame.title = link.title?.trim() || `${setTypes[type].label} viewer`;
-  frame.loading = 'lazy';
-  frame.allow = 'fullscreen';
-  frame.allowFullscreen = true;
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
-  frame.addEventListener('error', () => {
-    const message = document.createElement('p');
-    message.setAttribute('role', 'alert');
-    message.textContent = 'This set viewer could not be loaded. Check its delivery URL and Scene7 publication.';
-    block.replaceChildren(message);
-  }, { once: true });
-  block.replaceChildren(frame);
+  const config = setViewerConfig(link.getAttribute('href'), type);
+  const container = document.createElement('dm-set-player');
+  container.id = `dm-set-${crypto.randomUUID()}`;
+  container.className = 'dm-set-player';
+  container.setAttribute('role', 'group');
+  container.setAttribute('aria-label', link.title?.trim() || `${setTypes[type].label} viewer`);
+  container.dataset.viewerConfig = JSON.stringify(config.params);
+  container.initialize = async (attempt) => {
+    try {
+      const Viewer = await loadViewer(config);
+      if (!container.isConnected || container.attempt !== attempt) return;
+      container.viewer = new Viewer({ containerId: container.id, params: config.params });
+      await container.viewer.init();
+    } catch {
+      if (!container.isConnected || container.attempt !== attempt) return;
+      container.viewer?.dispose?.();
+      container.viewer = null;
+      const message = document.createElement('p');
+      message.setAttribute('role', 'alert');
+      message.textContent = 'This set viewer could not be loaded. Check its delivery URL and Scene7 publication.';
+      container.replaceChildren(message);
+    }
+  };
+  // EW decorates replacement blocks before mounting them in the document.
+  block.replaceChildren(container);
+  await container.ready;
 }

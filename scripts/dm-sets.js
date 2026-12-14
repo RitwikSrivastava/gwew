@@ -53,7 +53,7 @@ export function scene7SetDeliveryUrl(domain, file) {
   return url.href;
 }
 
-export function setViewerUrl(href, type) {
+export function setViewerConfig(href, type) {
   if (!Object.hasOwn(setTypes, type)) throw new Error('DM Set has an unsupported set type.');
   const url = scene7Url(href);
   if (!url.pathname.startsWith('/is/image/')) {
@@ -62,11 +62,18 @@ export function setViewerUrl(href, type) {
   const file = url.pathname.slice('/is/image/'.length).split('/').map(decodeURIComponent);
   if (file.some((part) => part.includes('/'))) throw new Error('Invalid encoded Scene7 asset path.');
   const asset = assetPath(file.join('/')).join('/');
-  const viewer = new URL(`/s7viewers/html5/${setTypes[type].viewer}.html`, url.origin);
-  viewer.searchParams.set('asset', asset);
-  viewer.searchParams.set('serverurl', `${url.origin}/is/image/`);
-  if (type === 'mixedmediaset') viewer.searchParams.set('videoserverurl', `${url.origin}/is/content/`);
-  return viewer.href;
+  const { viewer } = setTypes[type];
+  const params = {
+    asset,
+    serverurl: `${url.origin}/is/image/`,
+    contenturl: `${url.origin}/is/content/`,
+  };
+  if (type === 'mixedmediaset') params.videoserverurl = params.contenturl;
+  return {
+    viewer,
+    scriptUrl: new URL(`/s7viewers/html5/js/${viewer}.js`, url.origin).href,
+    params,
+  };
 }
 
 export function readSetType(block) {

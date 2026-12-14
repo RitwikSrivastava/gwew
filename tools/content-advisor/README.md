@@ -281,7 +281,9 @@ or the set's path-suffixed OpenAPI ID. Image/video delivery-origin overrides
 do not replace these Scene7 coordinates.
 
 The published block chooses ZoomViewer, MixedMediaViewer, or SpinViewer and
-loads the hosted viewer in a responsive, sandboxed iframe. There is no additional
+keeps the Scene7 asset URL in the **Set** row, then initializes the hosted JavaScript
+viewer in a responsive inline container, like DM Video, rather than an iframe.
+There is no additional
 set settings UI. Sets require `repo:scene7FileStatus: PublishComplete`, not
 `dam:assetStatus: approved` or a delivery activation target. Missing or incomplete
 Scene7 publication produces an error instead of inserting a broken set.

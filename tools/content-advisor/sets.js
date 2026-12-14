@@ -1,4 +1,4 @@
-import { readSetType, setViewerUrl } from '../../scripts/dm-sets.js';
+import { readSetType, setViewerConfig } from '../../scripts/dm-sets.js';
 
 export function selectedDmSet(snapshot) {
   const index = snapshot?.selection?.blockIndex;
@@ -9,7 +9,7 @@ export function selectedDmSet(snapshot) {
 }
 
 export function setBlockHtml(href, title, type, block) {
-  setViewerUrl(href, type);
+  setViewerConfig(href, type);
   const clone = block ? block.cloneNode(true) : document.createElement('div');
   clone.classList.add('dm-set');
   const types = [...clone.children].filter((row) => row.children.length === 2

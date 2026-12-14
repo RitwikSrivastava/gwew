@@ -1,6 +1,6 @@
 # DM Set
 
-Displays a published Dynamic Media Classic set in an isolated Scene7 HTML5
+Displays a published Dynamic Media Classic set in an embedded Scene7 HTML5
 viewer. CCA inserts this block when an image, mixed-media, or spin set is selected.
 
 | DM Set | |
@@ -26,11 +26,17 @@ The picker requires `scene7PublishStatus: PublishComplete`. Insertion checks
 `repo:scene7FileStatus` for the same value; missing or incomplete publication
 blocks insertion. Sets do not require DAM approval or a delivery activation target.
 
-The responsive iframe uses a 4:3 frame with `serverurl` pointing to the same
-Scene7 host's `/is/image/`; mixed-media sets also receive `videoserverurl` under
-`/is/content/`. The link title supplies its accessible title. Only Scene7 HTTPS
+The **Set** row retains the `/is/image/<company>/<set>` asset URL. Decoration
+loads `/s7viewers/html5/js/<Viewer>.js` from its Scene7 host and initializes
+`s7viewers.<Viewer>` in a unique, responsive 4:3 container, not an iframe.
+`asset` comes from the link path; `serverurl` points to `/is/image/` and
+`contenturl` to `/is/content/`. Mixed-media sets also receive `videoserverurl`
+under `/is/content/`. The link title supplies its accessible label. Only Scene7 HTTPS
 hosts are accepted; HTTP metadata is upgraded to HTTPS. Custom CNAME hosts,
 arbitrary viewer parameters, and a set configurator are not supported.
+Viewer scripts run in the page, as DM Video does. Each script is shared between
+matching viewers; detached EW replacements initialize only after mounting.
+Removing a viewer disposes its resources, and failed script loads can be retried.
 
 Selecting an existing DM Set and choosing a different set updates its URL and
 type together through EW's guarded replacement. Block variants and other rows

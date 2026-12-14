@@ -36,7 +36,7 @@ export function resolveAssetSelection(selection, config) {
   if (!isImage && !isVideo && !setType) {
     throw new Error('Select an image, video, image set, mixed-media set, or spin set with a valid MIME type.');
   }
-  if (config.tierType === 'author') {
+  if (config.tierType === 'author' && !setType) {
     const { status, activationTarget } = getDmApprovalStatus(asset);
     if (status !== 'approved' || (activationTarget && activationTarget !== 'delivery')) {
       throw new Error('The selected asset is not approved and activated for delivery.');
@@ -53,7 +53,7 @@ export function resolveAssetSelection(selection, config) {
   };
   if (setType) {
     const publishing = normalized['repo:scene7FileStatus'];
-    if (publishing && publishing !== 'PublishComplete') {
+    if (publishing !== 'PublishComplete') {
       throw new Error('The selected set has not finished publishing to Scene7. Publish it before inserting.');
     }
     return {

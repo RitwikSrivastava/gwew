@@ -14,7 +14,8 @@ register presets, or write to AEM Author.
 
 Keep the site's existing `aem.repositoryId` setting (a repository hostname,
 without `https://`). For an author repository, set `aem.asset.dm.delivery` to
-`on`. Assets must be approved and activated for delivery. Existing
+`on`. Images/videos must be approved and activated for delivery; sets must finish
+publishing to Scene7 instead. Existing
 `aem.assets.prod.origin` and `aem.assets.prod.basepath` overrides are respected.
 The plugin reads DA organization/site configuration using the EW SDK's
 authenticated `daFetch`; site values override organization values.
@@ -70,6 +71,11 @@ filter is locked in these contexts. Outside these blocks, all supported types
 are available. Switching contexts clears pending selections and remounts only
 the picker to reset the SDK's query defaults. Repeated notifications for an
 unchanged context do not reload it or discard configuration drafts.
+DM Image and DM Video retain the approved-only filter. DM Set instead has a locked
+`scene7PublishStatus: PublishComplete` filter and no mandatory approval filter.
+The mixed picker outside these blocks has neither mandatory status filter, so
+published sets are not hidden by image/video approval requirements. Insertion
+still validates eligibility separately for each asset type.
 Selecting DM Image or DM Video still opens that block's configuration editor.
 **Choose another asset** opens the context-filtered picker; **Back to image/video
 settings** returns to the same selected block. Stale picker callbacks cannot
@@ -78,7 +84,7 @@ insert into a different context or trigger a configuration save.
 Confirmed single-image, single-video, and single-set selections are accepted. Upload and drag/drop
 insertion are not enabled. Invalid/unsupported rendition payloads are rejected
 visibly rather than silently reverting to the original image. For author-tier
-assets, the wrapper checks EW's delivery-approval metadata; the delivery tier itself
+images/videos, the wrapper checks EW's delivery-approval metadata; the delivery tier itself
 serves delivery-eligible assets.
 
 OpenAPI uses `smartcrop=...` or `preset=...`. Classic Scene7 uses the crop suffix
@@ -276,8 +282,9 @@ do not replace these Scene7 coordinates.
 
 The published block chooses ZoomViewer, MixedMediaViewer, or SpinViewer and
 loads the hosted viewer in a responsive, sandboxed iframe. There is no additional
-set settings UI. Author-tier delivery approval remains required; an explicitly
-incomplete Scene7 publication produces an error instead of inserting a broken set.
+set settings UI. Sets require `repo:scene7FileStatus: PublishComplete`, not
+`dam:assetStatus: approved` or a delivery activation target. Missing or incomplete
+Scene7 publication produces an error instead of inserting a broken set.
 Selecting an existing DM Set replaces its link and type together with guarded
 replacement. Choose a destination outside DM Image and DM Video for a new set.
 See [DM Set](../../blocks/dm-set/README.md) for its contract and supported hosts.

@@ -22,7 +22,9 @@ Exactly one **Set Type** row is required. CCA reads `dc:format` from flattened
 selector metadata or the embedded repository metadata, then builds the set URL
 from `repo:scene7Domain` and `repo:scene7File`. Thumbnail renditions are ignored.
 MIME matching is case-insensitive and accepts whitespace and quoted `type` values.
-Explicit incomplete Scene7 publication blocks insertion.
+The picker requires `scene7PublishStatus: PublishComplete`. Insertion checks
+`repo:scene7FileStatus` for the same value; missing or incomplete publication
+blocks insertion. Sets do not require DAM approval or a delivery activation target.
 
 The responsive iframe uses a 4:3 frame with `serverurl` pointing to the same
 Scene7 host's `/is/image/`; mixed-media sets also receive `videoserverurl` under

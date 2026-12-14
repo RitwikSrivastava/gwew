@@ -173,16 +173,35 @@ try {
   };
   assert(
     resolveAssetSelection(embeddedSet, config).href === setHref,
-    'Raw repository-query metadata supports a path-suffixed asset ID and retains author approval',
+    'Raw repository-query metadata supports a path-suffixed asset ID and published set selection',
   );
   const { _embedded: embeddedMetadata } = embeddedSet;
-  await rejects(() => resolveAssetSelection({
+  const unapprovedPublishedSet = {
     ...embeddedSet,
     _embedded: {
       ...embeddedMetadata,
-      'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'rejected' },
+      'http://ns.adobe.com/adobecloud/rel/metadata/asset': {
+        'dam:assetStatus': 'rejected', 'dam:activationTarget': 'author',
+      },
     },
-  }, config), 'Set support does not bypass author approval');
+  };
+  assert(
+    resolveAssetSelection(unapprovedPublishedSet, config).href === setHref,
+    'Published sets do not require DAM approval or delivery activation',
+  );
+  Object.keys(setTypes).forEach((type) => {
+    assert(
+      resolveAssetSelection(setAsset(type), config).isSet,
+      'Every set type can be selected without approval metadata',
+    );
+  });
+  await Promise.all([config, setConfig].flatMap((tier) => [undefined, null, '', 'PublishIncomplete']
+    .map((status) => rejects(() => resolveAssetSelection(setAsset('spinset', {
+      'repo:scene7FileStatus': status,
+    }), tier), 'Both tiers require explicit completed Scene7 publication'))));
+  await rejects(() => resolveAssetSelection({
+    ...documentedAsset, 'repo:scene7FileStatus': 'PublishComplete',
+  }, config), 'Scene7 publication does not replace approval for images');
   await rejects(() => resolveAssetSelection(setAsset('spinset', {
     'repo:scene7FileStatus': 'PublishIncomplete', 'aem:published': false,
   }), setConfig), 'Unfinished Scene7 publication blocks insertion');
@@ -1373,7 +1392,16 @@ try {
   assert(props.featureSet.includes('advisor') && props.featureSet.includes('dynamic-media'), 'Advisor and DM enabled');
   assert(props.selectionType === 'single' && props.hideRepositorySwitcher, 'Controlled single selection');
   assert(props.noWrap === true && props.rail === false, 'CA uses the non-dialog renderer instead of the SDK focus-containing dialog');
-  assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('approved') && field.readOnly)), 'Approved-only filter enabled');
+  const hasApprovalFilter = () => props.filterSchema.some((group) => group.fields
+    .some((field) => field.name === 'property=dam:assetStatus='
+      && field.defaultValue?.includes('approved') && field.readOnly));
+  const hasPublicationFilter = () => props.filterSchema.some((group) => group.fields
+    .some((field) => field.name === 'scene7PublishStatus'
+      && field.defaultValue?.join() === 'PublishComplete' && field.readOnly));
+  assert(
+    !hasApprovalFilter() && !hasPublicationFilter(),
+    'The mixed picker does not exclude published sets through a global approval requirement',
+  );
   assert(props.filterSchema.some((group) => group.fields.some((field) => field.defaultValue?.includes('video/*'))), 'Selector includes videos alongside images');
   Object.values(setTypes).forEach(({ mime }) => {
     assert(
@@ -1454,6 +1482,7 @@ try {
     && childDoc.querySelector('#select').textContent === 'Save image settings',
     'Selecting DM Image restricts the picker without replacing the image configuration editor',
   );
+  assert(hasApprovalFilter() && !hasPublicationFilter(), 'DM Image still requires approval, not Scene7 publication');
   const imagePicker = props;
   const imageRenderCount = pickerRenders.length;
   await imagePicker.handleSelection([asset]);
@@ -1502,6 +1531,7 @@ try {
   await new Promise((resolve) => { setTimeout(resolve, 50); });
   assert(props.key === 'video' && fileTypes().readOnly && fileTypes().defaultValue.join() === 'video/*'
     && fileTypes().options.length === 1, 'DM Video permits only videos while opening saved configuration');
+  assert(hasApprovalFilter() && !hasPublicationFilter(), 'DM Video still requires approval, not Scene7 publication');
   assert(
     !childDoc.querySelector('#video-configurator').hidden && childDoc.querySelector('#selector').hidden
     && childDoc.querySelector('[name="autoplay"]').checked
@@ -1582,6 +1612,7 @@ try {
     props.key === 'all' && !fileTypes().readOnly && fileTypes().defaultValue.length === 5,
     'Leaving a supported DM block restores all supported types',
   );
+  assert(!hasApprovalFilter() && !hasPublicationFilter(), 'Mixed context removes type-specific status constraints');
   props.handleAssetSelection([asset]);
   assert(!childDoc.querySelector('#select').disabled, 'An outside-block selection can be queued');
   const deselectedPicker = props;
@@ -1593,6 +1624,20 @@ try {
   assert(props.key === 'set' && fileTypes().readOnly && fileTypes().defaultValue.length === 3
     && fileTypes().options.every((option) => option.value.startsWith('Multipart/Related'))
     && childDoc.querySelector('#select').disabled, 'DM Set permits all three set types and clears the previous pending image');
+  assert(!hasApprovalFilter() && hasPublicationFilter(), 'DM Set requires only completed Scene7 publication');
+  await props.handleSelection([{
+    _embedded: {
+      ...embeddedMetadata,
+      'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'rejected' },
+      'http://ns.adobe.com/adobecloud/rel/metadata/repository': setAsset('spinset', {
+        'repo:scene7FileStatus': undefined,
+      }),
+    },
+  }]);
+  assert(
+    insertions.length === 4 && childDoc.querySelector('#status').textContent.includes('not finished publishing'),
+    'The real plugin rejects a set without completed publication instead of demanding approval',
+  );
   await deselectedPicker.handleSelection([asset]);
   imagePicker.handleAssetSelection([asset]);
   assert(
@@ -1604,7 +1649,7 @@ try {
     action: 'liveDocument', editable: false, html: setLayout, selection: { blockIndex: 0 },
   });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  props.handleAssetSelection([embeddedSet]);
+  props.handleAssetSelection([unapprovedPublishedSet]);
   assert(
     childDoc.querySelector('#select').disabled && pickerRenders.length === renderCount,
     'Read-only changes retain the context filter and disable insertion without rerendering',
@@ -1613,7 +1658,7 @@ try {
     action: 'liveDocument', editable: true, html: '<body></body>', selection: { blockIndex: null },
   });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  props.handleAssetSelection([embeddedSet]);
+  props.handleAssetSelection([unapprovedPublishedSet]);
   childDoc.querySelector('#select').click();
   await new Promise((resolve, reject) => {
     const deadline = Date.now() + 5000;
@@ -1630,7 +1675,7 @@ try {
   const pluginSet = new DOMParser().parseFromString(insertions[4], 'text/html').querySelector('.dm-set');
   assert(
     readSetType(pluginSet) === 'spinset' && pluginSet.querySelector('a').getAttribute('href') === setHref,
-    'Full plugin and real EW SDK insert a raw embedded set payload without thumbnail conversion',
+    'Full plugin and real EW SDK insert a published, unapproved set without thumbnail conversion',
   );
   channel.port1.close();
   editor.remove();

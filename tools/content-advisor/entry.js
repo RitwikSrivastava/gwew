@@ -4,14 +4,14 @@ import loadRepositoryConfig from './config.js';
 import { resolveAssetSelection } from './selection.js';
 import { setTypes } from '../../scripts/dm-sets.js';
 
-function fileTypeFilterSchema(context) {
+function contextFilterSchema(context) {
   const types = {
     image: [{ label: 'Images', value: 'image/*' }],
     video: [{ label: 'Videos', value: 'video/*' }],
     set: Object.values(setTypes).map(({ label, mime }) => ({ label: `${label}s`, value: mime })),
   };
   const options = types[context] || Object.values(types).flat();
-  return [{
+  const schema = [{
     header: 'File Type',
     groupKey: 'FileTypeGroup',
     fields: [{
@@ -22,6 +22,20 @@ function fileTypeFilterSchema(context) {
       readOnly: context !== 'all',
     }],
   }];
+  if (context === 'set') {
+    schema.push({
+      header: 'Dynamic Media',
+      groupKey: 'DynamicMediaGroup',
+      fields: [{
+        element: 'checkbox',
+        name: 'scene7PublishStatus',
+        defaultValue: ['PublishComplete'],
+        readOnly: true,
+        options: [{ label: 'Published', value: 'PublishComplete', readOnly: true }],
+      }],
+    });
+  }
+  return schema;
 }
 
 async function loadSelector() {
@@ -70,8 +84,11 @@ async function init() {
     const current = revision;
     const props = buildAssetSelectorProps({
       imsToken: token,
-      repoConfig: config,
-      filterSchema: fileTypeFilterSchema(pickerContext),
+      repoConfig: {
+        ...config,
+        approvedOnly: config.approvedOnly && ['image', 'video'].includes(pickerContext),
+      },
+      filterSchema: contextFilterSchema(pickerContext),
       handleSelection: (assets) => {
         if (current === revision) return panel.handlePickerSelection(assets);
         return undefined;

@@ -5,16 +5,34 @@ import {
 import { videoDeliveryUrl } from '../../scripts/video-config.js';
 import { scene7SetDeliveryUrl, setTypeFromMime } from '../../scripts/dm-sets.js';
 
-export function resolveAssetSelection(selection, config) {
+export function assetMetadata(selection) {
   const { _embedded: embedded } = selection || {};
   const repository = embedded?.['http://ns.adobe.com/adobecloud/rel/metadata/repository'];
-  const asset = { ...repository, ...selection };
+  return { ...repository, ...selection };
+}
+
+function assetMime(asset) {
   const primaryMime = asset['dc:format'];
-  const mime = typeof primaryMime === 'string' && /^\s*multipart\/related\s*(?:;|$)/i.test(primaryMime)
+  return typeof primaryMime === 'string' && /^\s*multipart\/related\s*(?:;|$)/i.test(primaryMime)
     ? primaryMime : asset.mimetype || primaryMime;
+}
+
+export function assetSelectionType(selection) {
+  const mime = assetMime(assetMetadata(selection));
+  if (setTypeFromMime(mime)) return 'set';
+  if (typeof mime !== 'string') return null;
+  if (mime.toLowerCase().startsWith('image/')) return 'image';
+  if (mime.toLowerCase().startsWith('video/')) return 'video';
+  return null;
+}
+
+export function resolveAssetSelection(selection, config) {
+  const asset = assetMetadata(selection);
+  const mime = assetMime(asset);
+  const type = assetSelectionType(asset);
   const setType = setTypeFromMime(mime);
-  const isImage = !setType && typeof mime === 'string' && mime.toLowerCase().startsWith('image/');
-  const isVideo = !setType && typeof mime === 'string' && mime.toLowerCase().startsWith('video/');
+  const isImage = type === 'image';
+  const isVideo = type === 'video';
   if (!isImage && !isVideo && !setType) {
     throw new Error('Select an image, video, image set, mixed-media set, or spin set with a valid MIME type.');
   }

@@ -496,7 +496,7 @@ try {
     },
   });
   liveSubscriber(snapshot);
-  cropPanel.handleAssetSelection([{}]);
+  cropPanel.handleAssetSelection([{ 'dc:format': 'image/jpeg' }]);
   const pending = cropPanel.handleSelection([{}]);
   await cropPanel.handleSelection([{}]);
   assert(fetchCount === 1 && fixture.querySelector('#select').disabled, 'Repeated Select is blocked during discovery');
@@ -1307,11 +1307,13 @@ try {
     }));
   };
   let props;
+  const pickerRenders = [];
   const rendered = new Promise((resolve) => {
     child.PureJSSelectors = {
       renderAssetSelector(container, options) {
         container.innerHTML = '<div><iframe title="Mock Content Advisor"></iframe></div>';
         props = options;
+        pickerRenders.push(options);
         resolve();
       },
     };
@@ -1431,6 +1433,7 @@ try {
   assert(insertedHtml.includes('smartcrop=Wide') && insertedHtml.includes('width=900'), 'Entry + real SDK MessageChannel preserve selected rendition');
   assert(!insertedHtml.includes('data-edit-as'), 'Configured link mode reaches SDK insertion without forcing an image');
   assert(childDoc.querySelector('#status').textContent.startsWith('Link sent'), 'CA Select sends a link directly without a second click');
+  const allTypesPicker = props;
   props.handleAssetSelection([{
     ...asset,
     selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Tall', modifiers: ['width=450'] }],
@@ -1444,7 +1447,31 @@ try {
     action: 'liveDocument', ...snapshot,
   });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
+  const fileTypes = () => props.filterSchema.find((group) => group.groupKey === 'FileTypeGroup').fields[0];
+  assert(
+    props.key === 'image' && fileTypes().readOnly && fileTypes().defaultValue.join() === 'image/*'
+    && fileTypes().options.length === 1 && childDoc.querySelector('#selector').hidden
+    && childDoc.querySelector('#select').textContent === 'Save image settings',
+    'Selecting DM Image restricts the picker without replacing the image configuration editor',
+  );
+  const imagePicker = props;
+  const imageRenderCount = pickerRenders.length;
+  await imagePicker.handleSelection([asset]);
+  await allTypesPicker.handleSelection([embeddedSet]);
+  allTypesPicker.handleAssetSelection([asset]);
+  assert(insertions.length === 2, 'Hidden picker completion and old-context callbacks cannot save image settings');
+  channel.port1.postMessage({ action: 'liveDocument', ...snapshot, html: `${snapshot.html}<p>Other edit</p>` });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert(pickerRenders.length === imageRenderCount, 'Same-context notifications do not rerender the picker or clear configuration drafts');
+  channel.port1.postMessage({ action: 'liveDocument', ...snapshot });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
   childDoc.querySelector('#choose-asset').click();
+  assert(
+    !childDoc.querySelector('#selector').hidden && fileTypes().defaultValue.join() === 'image/*',
+    'Choose another image opens the same context-restricted picker',
+  );
+  props.handleAssetSelection([embeddedSet]);
+  assert(childDoc.querySelector('#select').disabled, 'An incompatible selection cannot enable the image replacement action');
   props.handleAssetSelection([{
     ...asset,
     selectedMedia: [{ apiStyle: 'openapi', smartcrop: 'Tall', modifiers: ['width=450'] }],
@@ -1473,6 +1500,8 @@ try {
   });
   channel.port1.postMessage({ action: 'liveSelection', selection: { blockIndex: 0 } });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert(props.key === 'video' && fileTypes().readOnly && fileTypes().defaultValue.join() === 'video/*'
+    && fileTypes().options.length === 1, 'DM Video permits only videos while opening saved configuration');
   assert(
     !childDoc.querySelector('#video-configurator').hidden && childDoc.querySelector('#selector').hidden
     && childDoc.querySelector('[name="autoplay"]').checked
@@ -1506,6 +1535,24 @@ try {
   await checkViewerLayout(900, 'behavior');
   await checkViewerLayout(900, 'appearance');
   childDoc.querySelector('[name="loop"]').checked = false;
+  const videoRenderCount = pickerRenders.length;
+  const videoPicker = props;
+  await videoPicker.handleSelection([videoAsset]);
+  assert(
+    insertions.length === 3 && !childDoc.querySelector('[name="loop"]').checked,
+    'Hidden video picker callbacks cannot trigger a configuration save',
+  );
+  childDoc.querySelector('#choose-asset').click();
+  assert(
+    !childDoc.querySelector('#selector').hidden && fileTypes().defaultValue.join() === 'video/*',
+    'Choose another video preserves the block-based video filter',
+  );
+  childDoc.querySelector('#choose-asset').click();
+  assert(
+    childDoc.querySelector('#selector').hidden && pickerRenders.length === videoRenderCount,
+    'Returning to video configuration does not remount the picker',
+  );
+  childDoc.querySelector('[name="loop"]').checked = false;
   childDoc.querySelector('#select').click();
   await new Promise((resolve, reject) => {
     const deadline = Date.now() + 5000;
@@ -1531,6 +1578,41 @@ try {
   await new Promise((resolve) => { setTimeout(resolve, 50); });
   assert(!childDoc.querySelector('#selector').hidden && childDoc.querySelector('#video-configurator').hidden
     && childDoc.querySelector('#select').disabled, 'Real EW SDK deselection returns to the picker without a stale insert');
+  assert(
+    props.key === 'all' && !fileTypes().readOnly && fileTypes().defaultValue.length === 5,
+    'Leaving a supported DM block restores all supported types',
+  );
+  props.handleAssetSelection([asset]);
+  assert(!childDoc.querySelector('#select').disabled, 'An outside-block selection can be queued');
+  const deselectedPicker = props;
+  const setLayout = setHtml.replace('class="dm-set"', 'class="dm-set" data-block-index="97"');
+  channel.port1.postMessage({
+    action: 'liveDocument', editable: true, html: setLayout, selection: { blockIndex: 0 },
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert(props.key === 'set' && fileTypes().readOnly && fileTypes().defaultValue.length === 3
+    && fileTypes().options.every((option) => option.value.startsWith('Multipart/Related'))
+    && childDoc.querySelector('#select').disabled, 'DM Set permits all three set types and clears the previous pending image');
+  await deselectedPicker.handleSelection([asset]);
+  imagePicker.handleAssetSelection([asset]);
+  assert(
+    insertions.length === 4 && childDoc.querySelector('#select').disabled,
+    'Delayed completion and highlight callbacks from prior contexts are ignored',
+  );
+  const renderCount = pickerRenders.length;
+  channel.port1.postMessage({
+    action: 'liveDocument', editable: false, html: setLayout, selection: { blockIndex: 0 },
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  props.handleAssetSelection([embeddedSet]);
+  assert(
+    childDoc.querySelector('#select').disabled && pickerRenders.length === renderCount,
+    'Read-only changes retain the context filter and disable insertion without rerendering',
+  );
+  channel.port1.postMessage({
+    action: 'liveDocument', editable: true, html: '<body></body>', selection: { blockIndex: null },
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
   props.handleAssetSelection([embeddedSet]);
   childDoc.querySelector('#select').click();
   await new Promise((resolve, reject) => {
@@ -1554,6 +1636,7 @@ try {
   editor.remove();
   frame.remove();
   passed.push('Full plugin startup, repeated direct insertion without closing EW, and full-height responsive layout');
+  passed.push('Context-filtered picker, configuration routing, unchanged-context stability, stale callbacks, and read-only transitions');
 
   document.querySelector('#results').textContent = `PASS (${passed.length} groups)\n${passed.join('\n')}`;
   document.body.dataset.result = 'passed';

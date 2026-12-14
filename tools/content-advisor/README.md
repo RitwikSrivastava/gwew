@@ -64,6 +64,17 @@ The editor and panel can be used side by side without forcing focus into CA.
 The EW panel remains open after CA's Select/completion event so it can be reused.
 Use EW's panel controls to dismiss it; CA's completion callback does not close EW.
 
+The picker follows EW's live block selection: DM Image allows only images,
+DM Video only videos, and DM Set only the three supported set types. Its File Type
+filter is locked in these contexts. Outside these blocks, all supported types
+are available. Switching contexts clears pending selections and remounts only
+the picker to reset the SDK's query defaults. Repeated notifications for an
+unchanged context do not reload it or discard configuration drafts.
+Selecting DM Image or DM Video still opens that block's configuration editor.
+**Choose another asset** opens the context-filtered picker; **Back to image/video
+settings** returns to the same selected block. Stale picker callbacks cannot
+insert into a different context or trigger a configuration save.
+
 Confirmed single-image, single-video, and single-set selections are accepted. Upload and drag/drop
 insertion are not enabled. Invalid/unsupported rendition payloads are rejected
 visibly rather than silently reverting to the original image. For author-tier

@@ -1,17 +1,20 @@
-import { imageHtml, selectedDeliveryUrl } from './selection.js';
+import {
+  assetMetadata, assetSelectionType, imageHtml, selectedDeliveryUrl,
+} from './selection.js';
 import {
   cropAssetUrl, discoverSmartCrops, selectedDmImage, withCropMetadata,
 } from './smart-crops.js';
 import mountImageCropEditor from './image-crops.js';
 import { readSmartCrops } from '../../scripts/smart-crops.js';
 import { imageHasPreset, readImageConfig } from '../../scripts/image-config.js';
-import mountVideoConfigurator, { isVideoAsset, selectedDmVideo, videoBlockHtml } from './video.js';
+import mountVideoConfigurator, { selectedDmVideo, videoBlockHtml } from './video.js';
 import { readVideoConfig, videoDeliveryUrl } from '../../scripts/video-config.js';
 import { selectedDmSet, setBlockHtml } from './sets.js';
 
 export default function mountPanel({
   actions, resolveSelection, insertAsLink = false, root = document, fetchCrops = fetch,
   fetchMetadata = fetch,
+  onContextChange = () => {},
 }) {
   const status = root.querySelector('#status');
   const select = root.querySelector('#select');
@@ -33,6 +36,7 @@ export default function mountPanel({
   let imageDestination;
   let unsubscribeDocument;
   let refreshedDocument;
+  let assetContext;
   const imageIdentity = (snapshot) => {
     const block = selectedDmImage(snapshot);
     if (!block) return undefined;
@@ -102,8 +106,9 @@ export default function mountPanel({
     showEditor('image');
     imageEditor.load(imageDestination.href, imageDestination.crops, imageDestination.config);
   };
-  const prepareVideo = (asset) => {
-    const video = isVideoAsset(asset);
+  const prepareVideo = (selection) => {
+    const asset = assetMetadata(selection);
+    const video = assetSelectionType(asset) === 'video';
     videoConfigurator?.show(video);
     if (!video) {
       videoKey = undefined;
@@ -131,6 +136,17 @@ export default function mountPanel({
   const receiveDocument = (snapshot) => {
     editable = snapshot.editable === true;
     liveDocument = snapshot;
+    let nextContext = 'all';
+    if (selectedDmImage(snapshot)) nextContext = 'image';
+    else if (selectedDmVideo(snapshot)) nextContext = 'video';
+    else if (selectedDmSet(snapshot)) nextContext = 'set';
+    const changedContext = nextContext !== assetContext;
+    assetContext = nextContext;
+    if (changedContext) {
+      selectedAssets = [];
+      videoKey = undefined;
+      videoConfigurator?.show(false);
+    }
     try {
       loadVideoDestination();
       loadImageDestination();
@@ -138,6 +154,7 @@ export default function mountPanel({
       status.setAttribute('role', 'alert');
       status.textContent = error.message;
     }
+    if (changedContext) onContextChange(assetContext);
     updateSelect();
     refreshedDocument?.(snapshot);
   };
@@ -167,6 +184,12 @@ export default function mountPanel({
     handleAssetSelection(assets) {
       if (editingVideo || editingImage) return;
       selectedAssets = Array.isArray(assets) ? assets : [];
+      if (assetContext && assetContext !== 'all'
+        && selectedAssets.some((asset) => assetSelectionType(asset) !== assetContext)) {
+        selectedAssets = [];
+        status.setAttribute('role', 'alert');
+        status.textContent = 'Choose an asset matching the selected block.';
+      }
       try {
         prepareVideo(selectedAssets.length === 1 ? selectedAssets[0] : null);
       } catch (error) {
@@ -174,6 +197,10 @@ export default function mountPanel({
         status.textContent = error.message;
       }
       updateSelect();
+    },
+    handlePickerSelection(assets) {
+      if (editingVideo || editingImage) return undefined;
+      return panel.handleSelection(assets);
     },
     async handleSelection(assets) {
       if (busy) return;

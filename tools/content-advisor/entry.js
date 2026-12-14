@@ -4,6 +4,26 @@ import loadRepositoryConfig from './config.js';
 import { resolveAssetSelection } from './selection.js';
 import { setTypes } from '../../scripts/dm-sets.js';
 
+function fileTypeFilterSchema(context) {
+  const types = {
+    image: [{ label: 'Images', value: 'image/*' }],
+    video: [{ label: 'Videos', value: 'video/*' }],
+    set: Object.values(setTypes).map(({ label, mime }) => ({ label: `${label}s`, value: mime })),
+  };
+  const options = types[context] || Object.values(types).flat();
+  return [{
+    header: 'File Type',
+    groupKey: 'FileTypeGroup',
+    fields: [{
+      element: 'checkbox',
+      name: 'type',
+      defaultValue: options.map(({ value }) => value),
+      options,
+      readOnly: context !== 'all',
+    }],
+  }];
+}
+
 async function loadSelector() {
   await new Promise((resolve, reject) => {
     const script = document.createElement('script');
@@ -31,44 +51,57 @@ async function init() {
     throw new Error('Open Content Advisor from a signed-in EW document.');
   }
   const config = await loadRepositoryConfig(context, actions.daFetch);
+  let pickerContext = 'all';
+  let renderPicker;
   const panel = mountPanel({
     actions,
     insertAsLink: config.insertAsLink,
     resolveSelection: (asset) => resolveAssetSelection(asset, config),
+    onContextChange(nextContext) {
+      pickerContext = nextContext;
+      renderPicker?.();
+    },
   });
   const selectors = await loadSelector();
-  const props = buildAssetSelectorProps({
-    imsToken: token,
-    repoConfig: config,
-    filterSchema: [{
-      header: 'File Type',
-      groupKey: 'FileTypeGroup',
-      fields: [{
-        element: 'checkbox',
-        name: 'type',
-        defaultValue: ['image/*', 'video/*', ...Object.values(setTypes).map(({ mime }) => mime)],
-        options: [
-          { label: 'Images', value: 'image/*' },
-          { label: 'Videos', value: 'video/*' },
-          ...Object.values(setTypes).map(({ label, mime }) => ({ label: `${label}s`, value: mime })),
-        ],
-      }],
-    }],
-    handleSelection: panel.handleSelection,
-  });
-  await selectors.renderAssetSelector(document.querySelector('#selector'), {
-    ...props,
-    version: 'PR-2345-520faee7b4564bcdb7b0b4970c1bcf84f72321d5',
-    // Embed without the SDK dialog's focus containment alongside the EW editor.
-    noWrap: true,
-    rail: false,
-    handleAssetSelection: panel.handleAssetSelection,
-    selectionType: 'single',
-    hideRepositorySwitcher: true,
-    // Do not allow upload/drag insertion to bypass confirmed rendition handling.
-    featureSet: ['collections', 'detail-panel', 'advisor', 'dynamic-media'],
-  });
   const status = document.querySelector('#status');
+  let revision = 0;
+  renderPicker = async () => {
+    revision += 1;
+    const current = revision;
+    const props = buildAssetSelectorProps({
+      imsToken: token,
+      repoConfig: config,
+      filterSchema: fileTypeFilterSchema(pickerContext),
+      handleSelection: (assets) => {
+        if (current === revision) return panel.handlePickerSelection(assets);
+        return undefined;
+      },
+    });
+    try {
+      await selectors.renderAssetSelector(document.querySelector('#selector'), {
+        ...props,
+        // Reset the SDK's initialized query state when the block's asset type changes.
+        key: pickerContext,
+        version: 'PR-2345-520faee7b4564bcdb7b0b4970c1bcf84f72321d5',
+        // Embed without the SDK dialog's focus containment alongside the EW editor.
+        noWrap: true,
+        rail: false,
+        handleAssetSelection: (assets) => {
+          if (current === revision) panel.handleAssetSelection(assets);
+        },
+        selectionType: 'single',
+        rememberState: false,
+        hideRepositorySwitcher: true,
+        // Do not allow upload/drag insertion to bypass confirmed rendition handling.
+        featureSet: ['collections', 'detail-panel', 'advisor', 'dynamic-media'],
+      });
+    } catch (error) {
+      if (current !== revision) return;
+      status.setAttribute('role', 'alert');
+      status.textContent = error.message;
+    }
+  };
+  await renderPicker();
   if (status.getAttribute('role') !== 'alert') status.textContent = '';
 }
 

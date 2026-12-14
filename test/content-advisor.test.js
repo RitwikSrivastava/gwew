@@ -335,9 +335,7 @@ try {
       && setContainers[0].id !== setContainers[1].id && setLoaders.length === 1
       && setLoaders[0] === 'https://smartimaging.scene7.com/s7viewers/html5/js/SpinViewer.js'
       && setContainers[0].getAttribute('aria-label') === setTitle
-      && fixture.querySelector('.dm-set-link a').getAttribute('href') === setLink
-      && fixture.querySelector('.dm-set-link a').textContent === `Open ${setTitle}`
-      && fixture.querySelector('.dm-set-link a').rel.includes('noopener')
+      && !fixture.querySelector('a') && !fixture.querySelector('.dm-set-link')
       && setEmbeds.every((embed) => embed.viewer === 'SpinViewer'
         && embed.params.asset === 'Scene7SharedAssets/Example set'
         && embed.params.serverurl === 'https://smartimaging.scene7.com/is/image/'
@@ -363,8 +361,8 @@ try {
     await decorateSet(legacySet);
     assert(
       legacySet.querySelector('.mock-set-viewer')
-      && legacySet.querySelector('.dm-set-link a').getAttribute('href') === setLink,
-      'Legacy image-serving set links still render and expose a hosted viewer click-through',
+      && !legacySet.querySelector('a'),
+      'Legacy image-serving set links still render without extra click-throughs',
     );
     fixture.replaceChildren();
 
@@ -372,8 +370,10 @@ try {
     failSetLoader = true;
     fixture.innerHTML = retrySetHtml;
     await decorateSet(fixture.firstElementChild);
-    assert(fixture.querySelector('[role="alert"]')
-      && fixture.querySelector('.dm-set-link a').getAttribute('href') === setViewerUrl(setHref.replace('smartimaging', 'retry'), 'spinset'), 'Set SDK failures retain a usable hosted viewer link');
+    assert(
+      fixture.querySelector('[role="alert"]') && !fixture.querySelector('a'),
+      'Set SDK failures show an error without adding a click-through link',
+    );
     failSetLoader = false;
     fixture.innerHTML = retrySetHtml;
     await decorateSet(fixture.firstElementChild);

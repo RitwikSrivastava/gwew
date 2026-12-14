@@ -39,9 +39,8 @@ arbitrary viewer parameters, and a set configurator are not supported.
 Viewer scripts run in the page, as DM Video does. Each script is shared between
 matching viewers; detached EW replacements initialize only after mounting.
 Removing a viewer disposes its resources, and failed script loads can be retried.
-An **Open media set** link remains below the viewer, including on load failure,
-and opens the hosted viewer in a new tab. Its text uses the authored title.
-This is a crawlable link, not a guarantee of search indexing.
+The rendered block contains only the viewer, without an additional click-through
+link. Load failures show an error inside the viewer container.
 Existing `/is/image/<company>/<set>` links still render; the next CCA save
 converts them to hosted viewer URLs. Viewer types must match the Set Type row.
 Duplicate/unknown parameters and server URLs outside the matching Scene7 origin

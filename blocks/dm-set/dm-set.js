@@ -1,6 +1,4 @@
-import {
-  readSetType, setTypes, setViewerConfig, setViewerUrl,
-} from '../../scripts/dm-sets.js';
+import { readSetType, setTypes, setViewerConfig } from '../../scripts/dm-sets.js';
 
 const viewerLoaders = new Map();
 
@@ -59,14 +57,6 @@ export default async function decorate(block) {
   container.setAttribute('role', 'group');
   container.setAttribute('aria-label', link.title?.trim() || `${setTypes[type].label} viewer`);
   container.dataset.viewerConfig = JSON.stringify(config.params);
-  const fallback = document.createElement('p');
-  fallback.className = 'dm-set-link';
-  const viewerLink = document.createElement('a');
-  viewerLink.href = setViewerUrl(link.getAttribute('href'), type);
-  viewerLink.textContent = `Open ${link.title?.trim() || setTypes[type].label}`;
-  viewerLink.target = '_blank';
-  viewerLink.rel = 'noopener noreferrer';
-  fallback.append(viewerLink);
   container.initialize = async (attempt) => {
     try {
       const Viewer = await loadViewer(config);
@@ -84,6 +74,6 @@ export default async function decorate(block) {
     }
   };
   // EW decorates replacement blocks before mounting them in the document.
-  block.replaceChildren(container, fallback);
+  block.replaceChildren(container);
   await container.ready;
 }

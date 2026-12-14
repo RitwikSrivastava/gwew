@@ -283,8 +283,7 @@ do not replace these Scene7 coordinates.
 The published block chooses ZoomViewer, MixedMediaViewer, or SpinViewer and
 keeps the hosted viewer URL in the **Set** row, then initializes the hosted JavaScript
 viewer in a responsive inline container, like DM Video, rather than an iframe.
-An authored-title **Open media set** link remains below the viewer, even on loading
-failure, and opens the hosted viewer in a new tab. Existing image-serving set links
+No additional click-through link is rendered. Existing image-serving set links
 remain supported and are converted to viewer URLs on the next CCA save.
 There is no additional
 set settings UI. Sets require `repo:scene7FileStatus: PublishComplete`, not

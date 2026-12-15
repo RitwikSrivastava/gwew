@@ -61,7 +61,7 @@ async function init() {
     import('https://da.live/nx2/utils/aem-assets/selector-props.js'),
   ]);
   const { context, token, actions } = await sdk;
-  if (new URL(window.location.href).searchParams.get('experience-context') === '1') {
+  if (new URL(window.location.href).searchParams.get('experience-context') !== '0') {
     const { default: mountExperienceContext } = await import('./experience-context.js');
     mountExperienceContext({ context, token });
     return;

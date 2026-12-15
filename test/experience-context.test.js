@@ -117,10 +117,10 @@ try {
   } finally {
     window.fetch = originalFetch;
   }
-  passed.push('Opt-in probe form, read-only controls, request locking, and stale-result clearing');
+  passed.push('Probe form, read-only controls, request locking, and stale-result clearing');
 
   const frame = document.createElement('iframe');
-  frame.src = '../tools/content-advisor.html?experience-context=1';
+  frame.src = '../tools/content-advisor.html';
   const ready = new Promise((resolve) => {
     frame.addEventListener('load', resolve, { once: true });
   });
@@ -171,7 +171,7 @@ try {
     channel.port1.close();
     frame.remove();
   }
-  passed.push('Opt-in entry startup with official EW SDK, host context/token, and no document actions');
+  passed.push('Default entry startup with official EW SDK, host context/token, and no document actions');
 
   document.body.dataset.result = 'pass';
   document.querySelector('#results').textContent = `PASS (${passed.length} groups)\n${passed.join('\n')}`;

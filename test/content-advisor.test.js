@@ -1443,7 +1443,7 @@ try {
   const ready = new Promise((resolve) => {
     frame.addEventListener('load', resolve, { once: true });
   });
-  frame.src = '../tools/content-advisor.html';
+  frame.src = '../tools/content-advisor.html?experience-context=0';
   document.body.append(frame);
   await ready;
   const child = frame.contentWindow;

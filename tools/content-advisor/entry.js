@@ -61,6 +61,11 @@ async function init() {
     import('https://da.live/nx2/utils/aem-assets/selector-props.js'),
   ]);
   const { context, token, actions } = await sdk;
+  if (new URL(window.location.href).searchParams.get('experience-context') === '1') {
+    const { default: mountExperienceContext } = await import('./experience-context.js');
+    mountExperienceContext({ context, token });
+    return;
+  }
   if (!context?.org || !(context.site || context.repo) || !token) {
     throw new Error('Open Content Advisor from a signed-in EW document.');
   }

@@ -32,6 +32,7 @@ export function videoBlockHtml(href, title, value, block) {
   const url = videoDeliveryUrl(href);
   if (config.viewerPreset) url.searchParams.set('viewerPreset', config.viewerPreset.name);
   videoViewerParams(url.href, config);
+  delete config.viewerPreset;
   const clone = block ? block.cloneNode(true) : document.createElement('div');
   clone.classList.add('dm-video');
   const metadataRows = [...clone.children].filter((row) => row.children.length === 2
@@ -318,13 +319,9 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
   if (!container) return null;
   const hint = document.createElement('sp-help-text');
   hint.textContent = 'Customize appearance, playback, and captions for this EDS block. Autoplay with sound may be blocked by the browser.';
-  const presetHint = document.createElement('sp-help-text');
-  presetHint.dataset.videoPreset = '';
-  presetHint.hidden = true;
-  let viewerPreset;
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
-  container.append(settingsHeader('Video viewer', onClose), hint, presetHint, form);
+  container.append(settingsHeader('Video viewer', onClose), hint, form);
   const tabs = document.createElement('sp-tabs');
   tabs.selected = 'appearance';
   tabs.label = 'Video viewer settings';
@@ -424,11 +421,6 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
     show(visible) { container.hidden = !visible; },
     reset(value = {}) {
       const config = validateVideoConfig(value);
-      viewerPreset = config.viewerPreset;
-      presetHint.hidden = !viewerPreset;
-      presetHint.textContent = viewerPreset
-        ? `Preset: ${viewerPreset.name}. Playback and theme settings are saved with this block. Your changes below override them; blank appearance fields retain the preset theme.`
-        : '';
       tabs.selected = 'appearance';
       Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
       smartCrop.checked = config.mode === 'smartcrop';
@@ -456,7 +448,6 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
         (key) => [key, control(key).checked],
       ));
       config.mode = smartCrop.checked ? 'smartcrop' : '';
-      if (viewerPreset) config.viewerPreset = viewerPreset;
       config.transition = `${control('effect').value},${delay.value},${duration.value}`;
       config.styles = Object.fromEntries(styleInputs.filter((input) => input.value.trim()).map(
         (input) => [input.name, input.value.trim()],

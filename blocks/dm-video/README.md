@@ -21,67 +21,62 @@ can save it without custom attributes. Missing settings use defaults; invalid
 JSON or unsupported settings fail explicitly. Never put credentials in the
 URL or configuration. Only Adobe `delivery-*.adobeaemcloud.com` URLs under
 `/adobe/assets/urn:aaid:aem:.../play` are supported. The only allowed query
-parameter is `viewerPreset=<name>`; it must match the saved preset snapshot.
+parameter is `viewerPreset=<name>`. It identifies the original selection, but
+does not override the saved Viewer Config or trigger a live preset lookup.
 Image custom-origin/base-path overrides do not enable custom video hosts.
 
 ### Viewer presets
 
-Select a preset in the video's Dynamic Media tab in CCA. It fills in playback
-and transition settings, which remain editable. **Select** saves both
+Select a preset in the video's Dynamic Media tab in CCA. It initializes the
+editable playback, layout, and transition settings. **Select** saves both
 `/play?viewerPreset=<name>` and Viewer Config atomically. For example:
 
 ```json
 {
   "autoplay": false,
   "controls": true,
+  "loop": false,
+  "muted": false,
+  "responsive": true,
+  "fill": true,
+  "fluid": false,
   "mode": "smartcrop",
   "transition": "fade,1,2",
-  "styles": { "--dm-accent-color": "#ff6600" },
-  "viewerPreset": {
-    "name": "Video-theme",
-    "settings": {
-      "description": "Video theme",
-      "modifiers": [
-        { "key": "autoplay", "value": "1" },
-        { "key": "controls", "value": "1" },
-        { "key": "transition", "value": "fade,1,2" },
-        { "key": "playbackrates", "value": "0.5,1,1.5" },
-        { "key": "themescopeid", "value": "dm-preset-example" },
-        { "key": "style", "value": "/adobe/assets/urn:aaid:aem:theme-id/original/as/Video-theme.css" }
-      ]
-    }
-  }
+  "captions": [],
+  "captionsLang": "",
+  "styles": { "--dm-accent-color": "#ff6600" }
 }
 ```
 
-The original API settings are retained under `viewerPreset.settings`, including
-their string values and optional description/style. Top-level settings such as
-`autoplay` are the editable, typed values used by this block: in the example,
-the author's `autoplay: false` overrides the preset's original `"1"`.
-Preset booleans accept `0`/`1` and `true`/`false`; playback rates are positive
-numbers. Supported additional modifiers are `initialbitrate`,
-`progressivebitrate`, `playback`/`playbacktype`, `isletterboxed`, and
-`themescopeid`. The editable playback/layout booleans and transition are also
-supported, as is `mode` (`smartcrop` or an empty string). Preset mode values are
-normalized to lowercase. Unknown modifiers produce an explicit error rather than being
-silently discarded or forwarded as arbitrary viewer parameters.
+Viewer Config has the same keys as Base rendition. It does not contain
+`viewerPreset`, its name, settings, or modifiers. Preset-only options that have
+no CCA control, including theme CSS, theme scope, playback rates, bitrates,
+playback format, and letterboxing, are not retained or applied to new saves.
+Appearance uses the viewer defaults and any explicit CCA `styles` overrides.
+Preset booleans are converted from `0`/`1` or `true`/`false`; `mode` values are
+normalized to lowercase. Unsupported or malformed preset options still fail
+explicitly during selection.
 
-The block passes saved settings directly to the embed API; it never fetches a
-new version of the named preset. Selecting a different preset replaces the draft;
-reopening a block restores the saved settings and overrides. The named link on
-its own refers to the published preset, while this block's rendering uses its
-saved JSON. Blocks without a preset use the same editable playback and smart-crop
-settings without a preset snapshot.
+The block passes the saved editable settings directly to the embed API; it
+never fetches a new version of the named preset. Behavior controls and Viewer
+Config therefore represent a single set of current values, not separate
+top-level values and original modifiers. Selecting a different preset replaces
+the draft; reopening a block restores saved edits without reapplying preset
+defaults. Base rendition uses the same editable settings and defaults.
 
-Preset `style` (either a modifier or `settings.style`) must be a CSS asset under
+Older blocks containing a `viewerPreset` snapshot continue to render with their
+saved preset-only options until explicitly saved again in CCA. Reopening them
+uses their current top-level edits; **Update video** removes the entire snapshot
+and saves only editable settings. Their named Video link is preserved.
+
+For these legacy blocks, preset `style` must be a CSS asset under
 `/adobe/assets/urn:aaid:aem:.../original/as/...css` on the same delivery origin
 as the video, without credentials, query parameters, or a fragment.
 The block owns the stylesheet link and waits for it before initializing the
 viewer. A failed stylesheet shows a load error instead of rendering unthemed.
-The theme scope is passed to the viewer; CCA's `styles` remain optional,
-instance-scoped overrides. The CSS stays a reference, not a copy or decoded
-appearance-control values. The referenced CSS and video must remain accessible.
-No localhost dependency is saved for published playback.
+The theme scope is passed to the viewer and CCA's `styles` override it per
+instance. Saving the block again discards that preset CSS reference. No localhost
+dependency is saved for published playback.
 
 ### Playback and appearance
 
@@ -122,8 +117,8 @@ the viewer's inline styles. The stylesheet stays outside the container because
 the viewer clears the container during setup, and is removed with the block.
 Arbitrary CSS, URLs, and custom property names are not accepted.
 The retired top-level `isLetterBoxed` setting is ignored when reading older blocks
-and removed on the next CCA save. A preset's `isletterboxed` modifier is retained
-in its snapshot and applied without reintroducing a standalone CCA control.
+and removed on the next CCA save. A legacy preset's `isletterboxed` modifier
+continues to apply only until its snapshot is removed on save.
 
 `transition` uses `effect,delay,duration`, with times in seconds. Effects are
 `fade`, `slide`, `cut`, and `none`. A delay of `-1` keeps controls visible.

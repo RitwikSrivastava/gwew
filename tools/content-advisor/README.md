@@ -245,7 +245,7 @@ validation opens the tab containing an invalid setting.
 **Smart crop** under **Behavior → Playback and layout** is on by default.
 Saving writes `"mode":"smartcrop"` into the block's Viewer Config; turning the
 switch off writes `"mode":""`. Reopening restores the saved switch state,
-including an explicit off state. The original viewer preset snapshot is unchanged.
+including an explicit off state.
 
 The wrapper saves a **DM Video** block with the asset's
 `https://delivery-p...-e....adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play`
@@ -256,7 +256,7 @@ delivery approval on author-tier repositories.
 
 For a video, open **Dynamic Media** and choose **Base rendition** or one of the
 viewer presets listed below it. Base inserts the normal `/play` URL without a
-viewer preset; switching from a preset back to Base clears its saved snapshot
+viewer preset; switching from a preset back to Base clears its initialized values
 and resets playback settings to the defaults. An explicit base selection must
 be unmodified; unsupported modifiers or conflicting preset settings fail visibly.
 Choosing a viewer preset fills in
@@ -264,19 +264,20 @@ the preset's playback and transition settings without inserting anything.
 You can change those settings and add appearance overrides before clicking
 **Select**. Choosing another preset on the same video replaces the draft with
 that preset's settings; repeated callbacks for the same selection preserve edits.
-The saved Video link ends in `/play?viewerPreset=<name>`. Viewer Config retains
-the complete original `{name, settings}` snapshot under `viewerPreset`,
-alongside the editable settings and `styles` overrides. Reopening or updating
-the block preserves preset-only options such as playback rates, bitrates,
-letterboxing, and the theme stylesheet. Unsupported preset options fail visibly
-instead of being dropped.
+The saved Video link ends in `/play?viewerPreset=<name>`. Viewer Config contains
+only editable playback, layout, transition, caption, and `styles` values, with
+the same shape as Base rendition. The preset is used only to initialize those
+controls: no `viewerPreset`, name, settings, or modifiers snapshot is saved.
+Preset-only options such as playback rates, bitrates, playback format,
+letterboxing, and theme CSS are not retained. Unsupported or malformed options
+still fail visibly during selection.
 
-The published block uses the saved snapshot, not a live preset lookup. Its
-stylesheet reference is retained and loaded from the video's delivery origin;
-it is not converted into individual CCA color/size controls or copied into the
-document. Blank appearance controls keep the preset theme, while nonblank
-controls override it for this block. Later preset JSON changes do not replace
-the saved settings; the referenced CSS and video assets must remain available.
+The published block uses saved editable values, not a live preset lookup.
+Blank appearance controls use viewer defaults; nonblank controls override them
+for this block. Reopening restores current values without reapplying the
+original preset. Existing blocks with a saved snapshot continue to render
+unchanged until saved again; **Update video** removes their snapshot while
+preserving current editable settings and the named Video URL.
 
 This selector preview discovers presets through
 `https://localhost:8443/adobe/assets/viewerPresets`, using the trusted HTTPS

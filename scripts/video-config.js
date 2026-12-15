@@ -93,6 +93,7 @@ export function validateVideoConfig(value = {}) {
   const config = { ...videoDefaults, ...presetDefaults, ...value };
   // Older authored blocks may still contain this retired option.
   delete config.isLetterBoxed;
+  // Keep legacy playback intact until CCA saves the block again.
   if (preset) config.viewerPreset = preset;
   config.styles = validateVideoStyles(config.styles);
   Object.entries(videoDefaults).forEach(([key, fallback]) => {
@@ -138,14 +139,16 @@ export function validateVideoConfig(value = {}) {
 }
 
 export function videoConfigFromPreset(preset) {
-  return validateVideoConfig({ viewerPreset: preset });
+  const config = validateVideoConfig({ viewerPreset: preset });
+  delete config.viewerPreset;
+  return config;
 }
 
 export function videoViewerParams(href, value) {
   const url = videoDeliveryUrl(href);
   const config = validateVideoConfig(value);
   const reference = url.searchParams.get('viewerPreset');
-  if (reference && reference !== config.viewerPreset?.name) {
+  if (reference && config.viewerPreset && reference !== config.viewerPreset.name) {
     throw new Error('The video URL preset must match its saved Viewer Config settings.');
   }
   const presetOptions = config.viewerPreset ? viewerPresetOptions(config.viewerPreset) : {};

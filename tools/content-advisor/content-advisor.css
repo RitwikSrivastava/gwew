@@ -54,6 +54,10 @@
   border-top: 1px solid #ddd;
 }
 
+.content-advisor footer[hidden] {
+  display: none;
+}
+
 .content-advisor #status[role="alert"] {
   color: #b40000;
 }

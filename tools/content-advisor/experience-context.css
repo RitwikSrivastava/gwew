@@ -1,7 +1,3 @@
-.content-advisor .experience-context-hidden {
-  display: none;
-}
-
 .content-advisor #selector.experience-context-mode {
   padding: 12px;
   overflow: auto;

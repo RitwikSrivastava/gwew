@@ -157,6 +157,7 @@ try {
       }, 20);
     });
     const form = childDoc.querySelector('form');
+    assert(child.getComputedStyle(childDoc.querySelector('footer')).display === 'none', 'Hide insertion controls before probe stylesheet finishes loading');
     assert(form.elements.siteUrl.value === publishedSite({ org: 'owner', repo: 'site' }), 'Derive site from host document context');
     form.querySelector('button[type="button"]').click();
     await new Promise(requestAnimationFrame);

@@ -44,7 +44,6 @@ export default function mountExperienceContext({ context, token }) {
   document.head.append(stylesheet);
   root.classList.add('experience-context-mode');
   footer.hidden = true;
-  footer.classList.add('experience-context-hidden');
   const form = element('form');
   form.id = 'experience-context-probe';
   form.append(element('h2', 'Experience Context experiment'));

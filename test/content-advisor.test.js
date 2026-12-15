@@ -972,8 +972,15 @@ try {
     && viewerParams.language === 'en'
     && viewerParams.sources.DASH === videoHref.replace('/play', '/manifest.mpd')
     && viewerParams.sources.HLS === videoHref.replace('/play', '/manifest.m3u8')
-    && viewerParams.posterimage === videoHref.replace('/play', '/as/thumbnail.jpeg?preferwebp=true')
+    && !Object.hasOwn(viewerParams, 'posterimage')
     && Array.isArray(viewerParams.captions), 'Embed API receives normalized playback/layout keys, caption objects, language, and asset manifests');
+  assert(
+    !Object.hasOwn(videoViewerParams(videoHref, {}), 'posterimage')
+    && !Object.hasOwn(presetParams, 'posterimage')
+    && videoViewerParams(videoHref, { ...viewerConfig, mode: '' }).posterimage
+      === videoHref.replace('/play', '/as/thumbnail.jpeg?preferwebp=true'),
+    'Default and preset Smart Crop omit the poster parameter; disabling Smart Crop restores the thumbnail',
+  );
   assert(
     !('styles' in viewerParams) && !('isletterboxed' in viewerParams)
     && !('isLetterBoxed' in validateVideoConfig({ isLetterBoxed: false })),
@@ -1080,7 +1087,8 @@ try {
     assert(loaderRequests.length === 1
       && loaderRequests[0] === 'https://delivery-example.adobeaemcloud.com/adobe/assets/urn:aaid:aem:dmviewers-html5/as/DMVideoViewer.js'
       && embeds[0].params.sources.DASH === viewerParams.sources.DASH
-      && embeds[0].params.posterimage === viewerParams.posterimage
+      && !Object.hasOwn(embeds[0].params, 'posterimage')
+      && embeds[1].params.posterimage === videoHref.replace('/play', '/as/thumbnail.jpeg?preferwebp=true')
       && embeds[0].params.captions[0].language === 'en'
       && embeds[0].params.muted && embeds[0].params.controls
       && containers[0].getAttribute('aria-label') === alt
@@ -2011,7 +2019,7 @@ try {
   ]);
   assert(props.featureSet.includes('advisor') && props.featureSet.includes('dynamic-media'), 'Advisor and DM enabled');
   assert(
-    props.version === 'PR-2345-f0cf219009e1f6f5fab8ba132b5317353049c7df',
+    props.version === 'PR-2345-6e685181ab1a5dc5e6152be977a0ae5ff7c1add1',
     'CCA pins the selector build containing video viewer presets',
   );
   assert(props.selectionType === 'single' && props.hideRepositorySwitcher, 'Controlled single selection');

@@ -169,7 +169,9 @@ export function videoViewerParams(href, value) {
     ...params,
     language: config.captionsLang || undefined,
     solution: 'polaris',
-    posterimage: `${asset.href}/as/thumbnail.jpeg?preferwebp=true`,
+    ...(config.mode === 'smartcrop' ? {} : {
+      posterimage: `${asset.href}/as/thumbnail.jpeg?preferwebp=true`,
+    }),
     sources: { DASH: `${asset.href}/manifest.mpd`, HLS: `${asset.href}/manifest.m3u8` },
   };
 }

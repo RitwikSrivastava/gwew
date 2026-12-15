@@ -92,6 +92,8 @@ and the viewer chooses the available video crop for the frame. Changes to a
 parent's layout also refresh the crop without requiring a browser-window resize.
 The frame controls the inner player's dimensions in this mode, including when
 `fluid` is enabled. No additional click-through is needed.
+Smart Crop mode omits the `posterimage` parameter; disabling it restores the
+asset thumbnail poster.
 
 Playback settings are booleans. `responsive` adapts controls, `fill` fills the player container, and `fluid`
 lets the viewer adapt its height. With Smart Crop off, the inline player container remains 16:9.
@@ -147,7 +149,8 @@ The block initializes controls first, then applies the saved disabled state thro
 the initialized player's `controls(false)` API. The saved JSON is unchanged.
 
 The `/play` asset path supplies `/manifest.mpd`, `/manifest.m3u8`, and
-`/as/thumbnail.jpeg?preferwebp=true`. The saved JSON supplies viewer parameters.
+`/as/thumbnail.jpeg?preferwebp=true` (poster only when Smart Crop is off).
+The saved JSON supplies viewer parameters.
 No asset IDs, delivery hosts, or presets are hardcoded. The block does not fetch
 or execute the HTML returned by `/play`. The saved link remains `/play`
 (with `?viewerPreset=<name>` when a preset is selected);

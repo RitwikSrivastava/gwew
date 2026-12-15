@@ -4,7 +4,7 @@ This EW library plugin wraps Adobe's hosted Content Advisor / Asset Selector.
 Unlike EW's current asset insertion resolver, it consumes the confirmed
 `selectedMedia` rendition instead of discarding it when constructing the URL.
 The hosted selector iframe is pinned to preview build
-`PR-2345-f0cf219009e1f6f5fab8ba132b5317353049c7df` through the SDK's `version`
+`PR-2345-6e685181ab1a5dc5e6152be977a0ae5ff7c1add1` through the SDK's `version`
 option in `entry.js`. The SDK adds `CQ-assets-selectors_version` to the iframe URL;
 the production loader script URL remains unchanged.
 It replaces the earlier Image crops prototype; it does not create asset-level crops,
@@ -280,11 +280,16 @@ unchanged until saved again; **Update video** removes their snapshot while
 preserving current editable settings and the named Video URL.
 
 This selector preview discovers presets through
-`https://localhost:8443/adobe/assets/viewerPresets`, using the trusted HTTPS
-proxy documented in assets-selectors PR #2345. The proxy and backend must be
-running on the author's machine. Local routing is currently configured only for
-`cm-p66302-e574366`. No localhost URL, routing header, or credential is saved
-in the block, and published playback does not require the local proxy.
+`https://no1010042v2xrgt.corp.adobe.com:8443/adobe/assets/viewerPresets`,
+using the shared HTTPS backend. Authors need corporate-network access and must
+trust its certificate's development CA unless a corporate certificate is used.
+Browsers may also require Local Network Access permission for the selector
+origin; a denied permission blocks the request even when TLS and CORS are valid.
+The backend permits the selector iframe origin `https://experience.adobe.com`
+and its `x-adobe-routing` and `x-sky-dm-storage-container` request headers.
+Preview routing is configured only for `cm-p66302-e574366`; IMS credentials
+are not forwarded. No preview URL or routing header is saved in the block,
+and published playback does not require the shared preset backend.
 
 With CCA open, select a DM Video block in EW Layout to open its saved
 configuration directly. The configurator replaces the asset browser; click

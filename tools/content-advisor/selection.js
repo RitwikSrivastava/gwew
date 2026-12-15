@@ -2,7 +2,7 @@
 import {
   buildDeliveryUrl, buildDmUrl, getAssetAlt, getDmApprovalStatus,
 } from 'https://da.live/nx2/utils/aem-assets/urls.js';
-import { videoConfigFromPreset, videoDeliveryUrl, videoViewerParams } from '../../scripts/video-config.js';
+import { videoDeliveryUrl, videoViewerParams } from '../../scripts/video-config.js';
 import { validateViewerPreset } from '../../scripts/video-presets.js';
 import { scene7SetDeliveryUrl, setTypeFromMime, setViewerUrl } from '../../scripts/dm-sets.js';
 
@@ -98,7 +98,7 @@ export function resolveAssetSelection(selection, config) {
     const preset = selectedVideoPreset(asset);
     if (preset) {
       videoUrl.searchParams.set('viewerPreset', preset.name);
-      videoViewerParams(videoUrl.href, videoConfigFromPreset(preset));
+      videoViewerParams(videoUrl.href, { viewerPreset: preset });
     }
   }
   return {

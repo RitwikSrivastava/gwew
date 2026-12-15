@@ -1,3 +1,7 @@
+import {
+  validateViewerPreset, videoPresetName, viewerPresetOptions, viewerPresetStylesheet,
+} from './video-presets.js';
+
 export const videoDefaults = {
   autoplay: false,
   controls: true,
@@ -63,21 +67,32 @@ function httpsUrl(value) {
 
 export function videoDeliveryUrl(value) {
   const url = httpsUrl(value);
-  if (url.port || url.search || !/^delivery-[a-z0-9-]+\.adobeaemcloud\.com$/i.test(url.hostname)
+  const query = [...url.searchParams];
+  if (url.port || !/^delivery-[a-z0-9-]+\.adobeaemcloud\.com$/i.test(url.hostname)
+    || (query.length && (query.length !== 1 || query[0][0] !== 'viewerPreset'))
     || !/^\/adobe\/assets\/urn:aaid:aem:[a-z0-9-]+\/play$/i.test(url.pathname)) {
     throw new Error('DM Video requires an Adobe delivery URL ending in /urn:aaid:aem:<asset-id>/play.');
   }
+  if (query.length) videoPresetName(query[0][1]);
   return url;
 }
 
 export function validateVideoConfig(value = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
-    || Object.keys(value).some((key) => !Object.hasOwn(videoDefaults, key) && key !== 'isLetterBoxed')) {
+    || Object.keys(value).some((key) => !Object.hasOwn(videoDefaults, key)
+      && !['isLetterBoxed', 'viewerPreset'].includes(key))) {
     throw new Error('Viewer Config must be an object containing supported video options only.');
   }
-  const config = { ...videoDefaults, ...value };
+  const preset = Object.hasOwn(value, 'viewerPreset')
+    ? validateViewerPreset(value.viewerPreset) : undefined;
+  const options = preset ? viewerPresetOptions(preset) : {};
+  const presetDefaults = Object.fromEntries(Object.keys(videoDefaults)
+    .filter((key) => Object.hasOwn(options, key.toLowerCase()))
+    .map((key) => [key, options[key.toLowerCase()]]));
+  const config = { ...videoDefaults, ...presetDefaults, ...value };
   // Older authored blocks may still contain this retired option.
   delete config.isLetterBoxed;
+  if (preset) config.viewerPreset = preset;
   config.styles = validateVideoStyles(config.styles);
   Object.entries(videoDefaults).forEach(([key, fallback]) => {
     if (typeof fallback === 'boolean' && typeof config[key] !== 'boolean') {
@@ -118,9 +133,21 @@ export function validateVideoConfig(value = {}) {
   return config;
 }
 
+export function videoConfigFromPreset(preset) {
+  return validateVideoConfig({ viewerPreset: preset });
+}
+
 export function videoViewerParams(href, value) {
   const url = videoDeliveryUrl(href);
   const config = validateVideoConfig(value);
+  const reference = url.searchParams.get('viewerPreset');
+  if (reference && reference !== config.viewerPreset?.name) {
+    throw new Error('The video URL preset must match its saved Viewer Config settings.');
+  }
+  const presetOptions = config.viewerPreset ? viewerPresetOptions(config.viewerPreset) : {};
+  if (Object.hasOwn(presetOptions, 'customcss')) {
+    presetOptions.customcss = viewerPresetStylesheet(presetOptions.customcss, url.href);
+  }
   const asset = new URL(url.href);
   asset.pathname = asset.pathname.replace(/\/play$/, '');
   asset.search = '';
@@ -129,7 +156,9 @@ export function videoViewerParams(href, value) {
   ]));
   delete params.captionslang;
   delete params.styles;
+  delete params.viewerpreset;
   return {
+    ...presetOptions,
     ...params,
     language: config.captionsLang || undefined,
     solution: 'polaris',

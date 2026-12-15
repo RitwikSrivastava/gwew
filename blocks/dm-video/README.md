@@ -9,7 +9,7 @@ using EW's guarded replacement. With CCA open, selecting an existing DM Video
 in EW Layout opens its saved settings directly. Click **Update video** to save
 without choosing the asset again, or **Choose another asset** to replace it.
 **Back to video settings** reloads saved settings, discarding unsaved edits.
-Selecting a different asset starts with defaults.
+Selecting a different asset starts with defaults unless a viewer preset is selected.
 
 | DM Video | |
 | --- | --- |
@@ -20,8 +20,67 @@ A one-cell video row is also supported. The JSON is ordinary text so EW/DA
 can save it without custom attributes. Missing settings use defaults; invalid
 JSON or unsupported settings fail explicitly. Never put credentials in the
 URL or configuration. Only Adobe `delivery-*.adobeaemcloud.com` URLs under
-`/adobe/assets/urn:aaid:aem:.../play`, without query parameters, are supported.
+`/adobe/assets/urn:aaid:aem:.../play` are supported. The only allowed query
+parameter is `viewerPreset=<name>`; it must match the saved preset snapshot.
 Image custom-origin/base-path overrides do not enable custom video hosts.
+
+### Viewer presets
+
+Select a preset in the video's Dynamic Media tab in CCA. It fills in playback
+and transition settings, which remain editable. **Select** saves both
+`/play?viewerPreset=<name>` and Viewer Config atomically. For example:
+
+```json
+{
+  "autoplay": false,
+  "controls": true,
+  "transition": "fade,1,2",
+  "styles": { "--dm-accent-color": "#ff6600" },
+  "viewerPreset": {
+    "name": "Video-theme",
+    "settings": {
+      "description": "Video theme",
+      "modifiers": [
+        { "key": "autoplay", "value": "1" },
+        { "key": "controls", "value": "1" },
+        { "key": "transition", "value": "fade,1,2" },
+        { "key": "playbackrates", "value": "0.5,1,1.5" },
+        { "key": "themescopeid", "value": "dm-preset-example" },
+        { "key": "style", "value": "/adobe/assets/urn:aaid:aem:theme-id/original/as/Video-theme.css" }
+      ]
+    }
+  }
+}
+```
+
+The original API settings are retained under `viewerPreset.settings`, including
+their string values and optional description/style. Top-level settings such as
+`autoplay` are the editable, typed values used by this block: in the example,
+the author's `autoplay: false` overrides the preset's original `"1"`.
+Preset booleans accept `0`/`1` and `true`/`false`; playback rates are positive
+numbers. Supported additional modifiers are `initialbitrate`,
+`progressivebitrate`, `playback`/`playbacktype`, `isletterboxed`, and
+`themescopeid`. The editable playback/layout booleans and transition are also
+supported. Unknown modifiers produce an explicit error rather than being
+silently discarded or forwarded as arbitrary viewer parameters.
+
+The block passes saved settings directly to the embed API; it never fetches a
+new version of the named preset. Selecting a different preset replaces the draft;
+reopening a block restores the saved settings and overrides. The named link on
+its own refers to the published preset, while this block's rendering uses its
+saved JSON. Blocks without a preset keep their existing behavior.
+
+Preset `style` (either a modifier or `settings.style`) must be a CSS asset under
+`/adobe/assets/urn:aaid:aem:.../original/as/...css` on the same delivery origin
+as the video, without credentials, query parameters, or a fragment.
+The block owns the stylesheet link and waits for it before initializing the
+viewer. A failed stylesheet shows a load error instead of rendering unthemed.
+The theme scope is passed to the viewer; CCA's `styles` remain optional,
+instance-scoped overrides. The CSS stays a reference, not a copy or decoded
+appearance-control values. The referenced CSS and video must remain accessible.
+No localhost dependency is saved for published playback.
+
+### Playback and appearance
 
 Playback settings are booleans. `responsive` adapts controls, `fill` fills the player container, and `fluid`
 lets the viewer adapt its height. The inline player container is 16:9.
@@ -53,8 +112,9 @@ the viewer creates its elements, without waiting for initialization or modifying
 the viewer's inline styles. The stylesheet stays outside the container because
 the viewer clears the container during setup, and is removed with the block.
 Arbitrary CSS, URLs, and custom property names are not accepted.
-The retired `isLetterBoxed` setting is ignored when reading older blocks and
-removed on the next CCA save; the viewer's default behavior applies.
+The retired top-level `isLetterBoxed` setting is ignored when reading older blocks
+and removed on the next CCA save. A preset's `isletterboxed` modifier is retained
+in its snapshot and applied without reintroducing a standalone CCA control.
 
 `transition` uses `effect,delay,duration`, with times in seconds. Effects are
 `fade`, `slide`, `cut`, and `none`. A delay of `-1` keeps controls visible.
@@ -78,7 +138,8 @@ the initialized player's `controls(false)` API. The saved JSON is unchanged.
 The `/play` asset path supplies `/manifest.mpd`, `/manifest.m3u8`, and
 `/as/thumbnail.jpeg?preferwebp=true`. The saved JSON supplies viewer parameters.
 No asset IDs, delivery hosts, or presets are hardcoded. The block does not fetch
-or execute the HTML returned by `/play`. The saved link remains `/play`;
+or execute the HTML returned by `/play`. The saved link remains `/play`
+(with `?viewerPreset=<name>` when a preset is selected);
 configuration stays in its own JSON row. Captions are
 passed as an array, not URL-encoded JSON: the supplied viewer implementation
 only accepts caption arrays through its JavaScript configuration, despite the

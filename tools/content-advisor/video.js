@@ -1,6 +1,6 @@
 import './vendor/spectrum.min.js';
 import {
-  validateVideoConfig, videoDefaults, videoDeliveryUrl, videoStyleFields,
+  validateVideoConfig, videoDefaults, videoDeliveryUrl, videoStyleFields, videoViewerParams,
 } from '../../scripts/video-config.js';
 
 export function isVideoAsset(asset) {
@@ -28,6 +28,9 @@ function videoLink(href, title) {
 
 export function videoBlockHtml(href, title, value, block) {
   const config = validateVideoConfig(value);
+  const url = videoDeliveryUrl(href);
+  if (config.viewerPreset) url.searchParams.set('viewerPreset', config.viewerPreset.name);
+  videoViewerParams(url.href, config);
   const clone = block ? block.cloneNode(true) : document.createElement('div');
   clone.classList.add('dm-video');
   const metadataRows = [...clone.children].filter((row) => row.children.length === 2
@@ -45,7 +48,7 @@ export function videoBlockHtml(href, title, value, block) {
     || cells[0].textContent.trim().toLowerCase() !== 'video')) {
     throw new Error('DM Video needs a single video cell or a labeled Video row.');
   }
-  cells[cells.length - 1].replaceChildren(videoLink(href, title));
+  cells[cells.length - 1].replaceChildren(videoLink(url.href, title));
   const row = metadataRows[0] || document.createElement('div');
   const label = document.createElement('div');
   label.textContent = 'Viewer Config';
@@ -317,9 +320,13 @@ export default function mountVideoConfigurator(root) {
   title.textContent = 'Video viewer';
   const hint = document.createElement('sp-help-text');
   hint.textContent = 'Use Appearance for colors and sizing, or Behavior for playback and captions. Autoplay with sound may be blocked by the browser.';
+  const presetHint = document.createElement('sp-help-text');
+  presetHint.dataset.videoPreset = '';
+  presetHint.hidden = true;
+  let viewerPreset;
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
-  container.append(title, hint, form);
+  container.append(title, hint, presetHint, form);
   const tabs = document.createElement('sp-tabs');
   tabs.selected = 'appearance';
   tabs.label = 'Video viewer settings';
@@ -418,6 +425,11 @@ export default function mountVideoConfigurator(root) {
     show(visible) { container.hidden = !visible; },
     reset(value = {}) {
       const config = validateVideoConfig(value);
+      viewerPreset = config.viewerPreset;
+      presetHint.hidden = !viewerPreset;
+      presetHint.textContent = viewerPreset
+        ? `Preset: ${viewerPreset.name}. Playback and theme settings are saved with this block. Your changes below override them; blank appearance fields retain the preset theme.`
+        : '';
       tabs.selected = 'appearance';
       Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
       styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
@@ -443,6 +455,7 @@ export default function mountVideoConfigurator(root) {
       const config = Object.fromEntries(Object.keys(labels).map(
         (key) => [key, control(key).checked],
       ));
+      if (viewerPreset) config.viewerPreset = viewerPreset;
       config.transition = `${control('effect').value},${delay.value},${duration.value}`;
       config.styles = Object.fromEntries(styleInputs.filter((input) => input.value.trim()).map(
         (input) => [input.name, input.value.trim()],

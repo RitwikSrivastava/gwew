@@ -270,6 +270,13 @@ that preset's settings; repeated callbacks for the same selection preserve edits
 **Select** and **Update video** stay disabled until loading finishes. Failures
 show an error with a retry action; late results cannot overwrite another draft.
 
+The configurator's **Viewer preset** dropdown shows the current choice above the
+settings. It loads the preset list from the list API, including additional pages.
+Choose another preset to replace the draft with that preset's settings, or choose
+**No preset (block defaults)** to start from block defaults. These changes are not
+saved until **Select** or **Update video**. If listing fails, the current preset
+and its editable settings remain available; **Retry preset list** retries discovery.
+
 Viewer Config always uses `{"preset":null,"overrides":{}}`. Base uses `null`
 and block defaults; a preset uses its name, for example
 `{"preset":"Video-theme","overrides":{"autoplay":true}}`.
@@ -288,17 +295,19 @@ Reverting a draft to its baseline removes that override. Clear a color field
 or reset a slider to inherit its current preset value. **Reset to preset** releases
 all overrides; Base offers **Reset to block defaults**.
 
-This selector preview discovers presets through
+The selector preview and configurator discover presets through
 `https://no1010042v2xrgt.corp.adobe.com:8443/adobe/assets/viewerPresets`,
 using the shared HTTPS backend. Authors need corporate-network access and must
 trust its certificate's development CA unless a corporate certificate is used.
 Browsers may also require Local Network Access permission for the selector
 origin; a denied permission blocks the request even when TLS and CORS are valid.
 The backend permits the selector iframe origin `https://experience.adobe.com`
-and its `x-adobe-routing` and `x-sky-dm-storage-container` request headers.
+and the configurator origin `https://main--gwew--ritwiksrivastava.aem.page`,
+with the `x-adobe-routing` and `x-sky-dm-storage-container` request headers.
 Preview routing is configured only for `cm-p66302-e574366`; IMS credentials
 are not forwarded. No preview URL or routing header is saved in the block,
 and published playback does not require the shared preset backend.
+Other delivery origins use their own `/adobe/assets/viewerPresets` collection.
 
 With CCA open, select a DM Video block in EW Layout to open its saved
 configuration directly. The configurator replaces the asset browser; click

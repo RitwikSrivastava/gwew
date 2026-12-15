@@ -5,6 +5,7 @@ import {
   videoDefaults, videoDeliveryUrl, videoStyleFields, videoViewerParams,
 } from '../../scripts/video-config.js';
 import loadVideoPreset from '../../scripts/video-preset-loader.js';
+import loadVideoPresets from './video-presets.js';
 
 export function isVideoAsset(asset) {
   const mime = asset?.mimetype || asset?.['dc:format'];
@@ -327,7 +328,58 @@ export default function mountVideoConfigurator(root, {
   let ready = true;
   let request;
   let sourceHref;
+  let listRequest;
+  let listOrigin;
+  let presetNames = [];
   const resetStyles = new Set();
+  const presetField = document.createElement('div');
+  presetField.className = 'video-preset-settings';
+  const presetPicker = selectField(presetField, 'viewerPreset', 'Viewer preset', [], ':base');
+  presetPicker.size = 'l';
+  const listStatus = document.createElement('sp-help-text');
+  listStatus.className = 'video-preset-list-status';
+  listStatus.setAttribute('role', 'status');
+  const retryList = document.createElement('sp-button');
+  retryList.textContent = 'Retry preset list';
+  retryList.type = 'button';
+  retryList.variant = 'secondary';
+  retryList.size = 's';
+  retryList.hidden = true;
+  retryList.dataset.action = 'retry-video-preset-list';
+  presetField.append(listStatus, retryList);
+  const renderPresets = () => {
+    const names = [...new Set([authored.preset, ...presetNames].filter(Boolean))];
+    const items = [[':base', 'No preset (block defaults)'], ...names.map((name) => [name, name])];
+    presetPicker.replaceChildren(...items.map(([value, label]) => {
+      const item = document.createElement('sp-menu-item');
+      item.value = value;
+      item.textContent = label;
+      return item;
+    }));
+    presetPicker.value = authored.preset || ':base';
+  };
+  const loadPresets = () => {
+    if (!sourceHref) return;
+    const { origin } = videoDeliveryUrl(sourceHref);
+    if (origin !== listOrigin) presetNames = [];
+    listOrigin = origin;
+    listRequest?.abort();
+    const current = new AbortController();
+    listRequest = current;
+    renderPresets();
+    listStatus.textContent = 'Loading presets...';
+    retryList.hidden = true;
+    loadVideoPresets(sourceHref, { fetchPreset, signal: current.signal }).then((names) => {
+      if (listRequest !== current) return;
+      presetNames = names;
+      renderPresets();
+      listStatus.textContent = names.length ? '' : 'No presets found.';
+    }).catch(() => {
+      if (listRequest !== current || current.signal.aborted) return;
+      listStatus.textContent = 'Could not load the preset list. You can still edit this video.';
+      retryList.hidden = false;
+    });
+  };
   const hint = document.createElement('sp-help-text');
   const retry = document.createElement('sp-button');
   retry.textContent = 'Retry loading preset';
@@ -337,7 +389,7 @@ export default function mountVideoConfigurator(root, {
   retry.dataset.action = 'retry-video-preset';
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
-  container.append(settingsHeader('Video viewer', onClose), hint, retry, form);
+  container.append(settingsHeader('Video viewer', onClose), presetField, hint, retry, form);
   const resetAll = document.createElement('sp-button');
   resetAll.type = 'button';
   resetAll.variant = 'secondary';
@@ -463,9 +515,8 @@ export default function mountVideoConfigurator(root, {
     tracks.replaceChildren();
     config.captions.forEach(addTrack);
     resetAll.textContent = authored.preset ? 'Reset to preset' : 'Reset to block defaults';
-    hint.textContent = authored.preset
-      ? `Preset: ${authored.preset}. Only your overrides are saved; unchanged settings follow preset updates.`
-      : 'Customize appearance, playback, and captions for this block. Unchanged settings use block defaults.';
+    renderPresets();
+    hint.textContent = 'Changes apply to this video only. Choosing another preset resets them.';
     hint.setAttribute('role', 'status');
     retry.hidden = true;
     form.hidden = false;
@@ -482,12 +533,16 @@ export default function mountVideoConfigurator(root, {
     clear() {
       request?.abort();
       request = undefined;
+      listRequest?.abort();
+      listRequest = undefined;
       ready = false;
     },
     load(href, value) {
       editor.clear();
       authored = validateVideoConfig(value);
       resetStyles.clear();
+      sourceHref = href ? videoDeliveryUrl(href).href : undefined;
+      loadPresets();
       if (!authored.preset) {
         if (href) videoViewerParams(href, authored);
         baseline = videoDefaults;
@@ -499,7 +554,8 @@ export default function mountVideoConfigurator(root, {
       videoViewerParams(sourceHref, authored);
       const current = new AbortController();
       request = current;
-      hint.textContent = `Loading preset ${authored.preset} and its appearance...`;
+      renderPresets();
+      hint.textContent = 'Loading preset settings...';
       hint.setAttribute('role', 'status');
       retry.hidden = true;
       form.hidden = true;
@@ -513,7 +569,7 @@ export default function mountVideoConfigurator(root, {
         onChange();
       }).catch(() => {
         if (request !== current || current.signal.aborted) return;
-        hint.textContent = 'The video preset or its appearance could not be loaded. Check delivery access and retry. Nothing was saved.';
+        hint.textContent = 'Could not load this preset. Try again or choose another. Nothing was saved.';
         hint.setAttribute('role', 'alert');
         retry.hidden = false;
         onChange();
@@ -569,6 +625,14 @@ export default function mountVideoConfigurator(root, {
       }
     },
   };
+  presetPicker.addEventListener('change', () => {
+    const preset = presetPicker.value === ':base' ? null : presetPicker.value;
+    if (preset === authored.preset) return;
+    const url = videoDeliveryUrl(sourceHref);
+    url.search = '';
+    editor.load(url.href, { preset, overrides: {} });
+  });
+  retryList.addEventListener('click', loadPresets);
   retry.addEventListener('click', () => editor.load(sourceHref, authored));
   render();
   return editor;

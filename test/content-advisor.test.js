@@ -15,6 +15,7 @@ import {
 } from '../scripts/video-config.js';
 import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
 import loadVideoPreset, { videoPresetStyles } from '../scripts/video-preset-loader.js';
+import loadVideoPresets from '../tools/content-advisor/video-presets.js';
 import decorateVideo from '../blocks/dm-video/dm-video.js';
 import checkVideoLayout from './dm-video-layout.test.js';
 import {
@@ -888,6 +889,9 @@ try {
   let deliveredPresetCss = presetCss;
   const fetchPreset = async (url, options) => {
     presetRequests.push({ url, options });
+    if (new URL(url).pathname === '/adobe/assets/viewerPresets') {
+      return Response.json({ items: [{ name: 'Video-theme' }, { name: 'Other-theme' }] });
+    }
     const data = url.endsWith('.css') ? deliveredPresetCss
       : JSON.stringify(url.endsWith('/Other-theme')
         ? { modifiers: [{ key: 'muted', value: '1' }] } : deliveredPresetSettings);
@@ -923,6 +927,34 @@ try {
       : fetchPreset(url, options)),
   }), 'A CSS endpoint returning an HTML error cannot silently hydrate an empty theme');
   await rejects(() => loadVideoPreset(videoHref, '..', { fetchPreset }), 'Preset names cannot traverse the endpoint path');
+  const listRequests = [];
+  const listedPresets = await loadVideoPresets(videoHref, {
+    fetchPreset: async (url, options) => {
+      listRequests.push({ url, options });
+      return Response.json(new URL(url).searchParams.has('cursor')
+        ? { items: [{ name: 'Other-theme' }, { name: 'Video-theme' }] }
+        : { items: [{ name: 'Video-theme' }], cursor: 'a+b/=' });
+    },
+  });
+  assert(
+    listedPresets.join(',') === 'Other-theme,Video-theme'
+      && new URL(listRequests[1].url).searchParams.get('cursor') === 'a+b/='
+      && listRequests.every(({ url, options }) => new URL(url).origin === new URL(videoHref).origin
+        && options.credentials === 'omit' && options.redirect === 'error'
+        && !options.headers.Authorization && !options.headers['x-adobe-routing']),
+    'Preset lists follow encoded cursors, deduplicate names, and stay anonymous on the correct delivery origin',
+  );
+  await Promise.all([
+    {}, { items: [{ name: '../bad' }] }, { items: [], cursor: '' },
+  ].map((value) => rejects(() => loadVideoPresets(videoHref, {
+    fetchPreset: async () => Response.json(value),
+  }), 'Malformed list pages cannot supply dropdown options')));
+  await rejects(() => loadVideoPresets(videoHref, {
+    fetchPreset: async () => Response.json({ items: [], cursor: 'repeated' }),
+  }), 'A repeated list cursor cannot create an endless fetch loop');
+  await rejects(() => loadVideoPresets('https://untrusted.example/play', {
+    fetchPreset: async () => Response.json({ items: [] }),
+  }), 'Preset discovery validates its delivery origin');
   const invalidPreset = (settings) => resolveAssetSelection({
     ...videoAsset, selectedMedia: [{ ...presetMedia, settings }],
   }, { ...config, tierType: 'delivery' });
@@ -1321,6 +1353,7 @@ try {
   let videoOptions;
   const videoPanel = mountPanel({
     root: fixture,
+    fetchPreset,
     resolveSelection: (asset) => ({ href: videoHref, alt, isVideo: asset === videoAsset }),
     actions: {
       subscribeLiveDocument(callback) { videoSubscriber = callback; },
@@ -1589,6 +1622,7 @@ try {
   const layoutUpdates = [];
   const layoutPanel = mountPanel({
     root: fixture,
+    fetchPreset,
     resolveSelection: () => {
       assetResolutions += 1;
       return { href: videoHref, alt, isVideo: true };
@@ -1667,12 +1701,14 @@ try {
     'Back to video settings restores the selected block without replacing its asset',
   );
   fixture.querySelector('#choose-asset').click();
+  const resolutionsBeforeReplacement = assetResolutions;
   layoutPanel.handleAssetSelection([videoAsset]);
   await layoutPanel.handleSelection([videoAsset]);
   assert(
-    assetResolutions === 1 && layoutUpdates[1].expected.blockIndex === 1
+    assetResolutions === resolutionsBeforeReplacement + 2
+      && layoutUpdates[1].expected.blockIndex === 1
     && new DOMParser().parseFromString(layoutUpdates[1].html, 'text/html').querySelector('a').href === videoHref,
-    'Choosing a different asset still replaces the selected video through normal approval resolution',
+    'Choosing a different asset resolves delivery for preset discovery and rechecks approval before replacement',
   );
   layoutSubscriber({ ...layoutSnapshot, selection: { blockIndex: null } });
   assert(
@@ -1700,7 +1736,7 @@ try {
   let presetFetch = fetchPreset;
   let releasePreset;
   presetFetch = async (url, options) => {
-    if (!url.endsWith('.css')) await new Promise((resolve) => { releasePreset = resolve; });
+    if (url.endsWith('/Video-theme')) await new Promise((resolve) => { releasePreset = resolve; });
     return fetchPreset(url, options);
   };
   const presetPanel = mountPanel({
@@ -1901,7 +1937,7 @@ try {
   releasePreset();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   assert(
-    fixture.querySelector('#video-configurator sp-help-text').textContent.includes('Other-theme')
+    fixture.querySelector('[name="viewerPreset"]').value === 'Other-theme'
     && !fixture.querySelector('[name="autoplay"]').checked,
     'A late result from a previous preset cannot overwrite the current selection',
   );
@@ -1931,7 +1967,65 @@ try {
     && fixture.querySelector('#select').disabled && presetInsertions.length === insertionCount,
     'Invalid presets disable pending confirmation and cannot reuse a previous valid draft',
   );
-  passed.push('CCA live preset/CSS hydration, sparse saves, backend updates, resets, stale loads, retry, and guarded updates');
+  presetPanel.handleAssetSelection([presetAsset]);
+  await presetReady();
+  const presetPicker = fixture.querySelector('[name="viewerPreset"]');
+  await waitFor(
+    () => [...presetPicker.querySelectorAll('sp-menu-item')].some((item) => item.value === 'Other-theme'),
+    'Preset list options did not load',
+  );
+  assert(
+    presetPicker.value === 'Video-theme'
+      && fixture.querySelector('.video-preset-settings sp-field-label').textContent === 'Viewer preset',
+    'The prominently labeled picker shows the selected preset and API-provided alternatives',
+  );
+  const choosePreset = async (name) => {
+    presetPicker.value = name || ':base';
+    presetPicker.dispatchEvent(new Event('change', { bubbles: true }));
+    await presetReady();
+  };
+  fixture.querySelector('[name="--dm-accent-color"]').value = '#123456';
+  await choosePreset('Other-theme');
+  await presetPanel.handleSelection([presetAsset]);
+  const switchedPreset = new DOMParser().parseFromString(presetInsertions.at(-1).html, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(switchedPreset).preset === 'Other-theme'
+      && !Object.keys(readVideoConfig(switchedPreset).overrides).length
+      && new URL(switchedPreset.querySelector('a').href).searchParams.get('viewerPreset') === 'Other-theme'
+      && fixture.querySelector('[name="muted"]').checked,
+    'Changing the dropdown loads the chosen preset, clears previous edits, and saves a consistent URL and reference',
+  );
+  await choosePreset(null);
+  await presetPanel.handleSelection([presetAsset]);
+  const noPreset = new DOMParser().parseFromString(presetInsertions.at(-1).html, 'text/html').querySelector('.dm-video');
+  assert(
+    readVideoConfig(noPreset).preset === null
+      && !Object.keys(readVideoConfig(noPreset).overrides).length
+      && !new URL(noPreset.querySelector('a').href).search
+      && fixture.querySelector('[name="mode"]').checked,
+    'No preset restores block defaults and clears the old preset URL even when the asset picker still holds it',
+  );
+  presetFetch = (url, options) => (new URL(url).pathname === '/adobe/assets/viewerPresets'
+    ? new Response('', { status: 503 }) : fetchPreset(url, options));
+  await choosePreset('Other-theme');
+  const retryList = fixture.querySelector('[data-action="retry-video-preset-list"]');
+  await waitFor(() => !retryList.hidden, 'Failed list discovery did not expose a retry');
+  assert(
+    !fixture.querySelector('#select').disabled && presetPicker.value === 'Other-theme',
+    'A list failure does not block valid preset settings or silently replace the selected preset',
+  );
+  fixture.querySelector('[name="--dm-accent-color"]').value = '#123456';
+  presetFetch = fetchPreset;
+  retryList.click();
+  await waitFor(
+    () => !fixture.querySelector('.video-preset-list-status').textContent,
+    'Preset list retry did not recover',
+  );
+  assert(
+    retryList.hidden && fixture.querySelector('[name="--dm-accent-color"]').value === '#123456',
+    'Successful list recovery hides its retry without changing the draft',
+  );
+  passed.push('CCA live preset dropdown, list pagination/retry, CSS hydration, sparse saves, resets, stale loads, and guarded updates');
 
   /* eslint-disable import/no-unresolved -- Exercise the same hosted modules as EW. */
   const [{ getSchema, aem2doc, doc2aem }, { DOMParser: ProseParser, Y }] = await Promise.all([
@@ -2047,7 +2141,7 @@ try {
   let failPluginPreset = false;
   child.fetch = async (url, options) => {
     if (String(url).endsWith('/smartCrops')) return Response.json(cropResponse);
-    if (String(url).includes('/viewerPresets/') || String(url).endsWith('.css')) {
+    if (String(url).includes('/adobe/assets/viewerPresets') || String(url).endsWith('.css')) {
       if (failPluginPreset) return new Response('', { status: 503 });
       return fetchPreset(String(url), options);
     }

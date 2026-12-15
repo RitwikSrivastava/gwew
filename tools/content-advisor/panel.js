@@ -111,7 +111,7 @@ export default function mountPanel({
     const asset = assetMetadata(selection);
     const video = assetSelectionType(asset) === 'video';
     videoConfigurator?.show(video);
-    if (!video) {
+    if (!video || !videoConfigurator) {
       videoKey = undefined;
       videoConfigurator?.clear();
       return;
@@ -126,7 +126,7 @@ export default function mountPanel({
         ? readVideoConfig(block) : undefined;
       if (preset) config = { preset: preset.name, overrides: {} };
       else if (config?.preset) config = undefined;
-      const result = preset ? resolveSelection(selection) : undefined;
+      const result = resolveSelection(selection);
       if (result?.error) throw new Error(result.error);
       videoConfigurator?.load(result?.href, config);
       videoKey = key;

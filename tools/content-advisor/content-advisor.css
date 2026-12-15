@@ -120,7 +120,22 @@
   display: none;
 }
 
-.content-advisor #video-configurator [data-action="retry-video-preset"][hidden] {
+.content-advisor #video-configurator [data-action="retry-video-preset"][hidden],
+.content-advisor #video-configurator [data-action="retry-video-preset-list"][hidden] {
+  display: none;
+}
+
+.content-advisor .video-preset-settings {
+  flex: none;
+  margin: 0 20px 12px;
+}
+
+.content-advisor .video-preset-settings sp-field-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.content-advisor #video-configurator .video-preset-list-status:empty {
   display: none;
 }
 

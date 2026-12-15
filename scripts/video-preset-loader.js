@@ -3,9 +3,9 @@ import {
 } from './video-config.js';
 import { videoPresetName, viewerPresetOptions, viewerPresetStylesheet } from './video-presets.js';
 
-async function readDeliveryText(url, fetchPreset, signal, accept) {
+export async function readDeliveryText(url, fetchPreset, signal, accept, headers = {}) {
   const response = await fetchPreset(url, {
-    credentials: 'omit', redirect: 'error', signal, headers: { Accept: accept },
+    credentials: 'omit', redirect: 'error', signal, headers: { ...headers, Accept: accept },
   });
   if (!response.ok) throw new Error('The video preset or its stylesheet is unavailable.');
   const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();

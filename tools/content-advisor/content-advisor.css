@@ -120,6 +120,10 @@
   display: none;
 }
 
+.content-advisor #video-configurator [data-action="retry-video-preset"][hidden] {
+  display: none;
+}
+
 .content-advisor #video-configurator.editing {
   flex: 1;
   min-height: 0;

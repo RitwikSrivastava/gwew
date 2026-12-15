@@ -83,6 +83,10 @@ resizes refresh cropping; fluid viewer styles still fill the frame. Otherwise,
 the inline frame is 16:9. The mode comes from the current preset plus overrides,
 not a saved copy of the preset.
 
+The frame is positioned, and its non-fullscreen Smart Crop player fills it
+absolutely. This avoids WebKit's in-flow percentage-height sizing expanding the
+frame beyond its preferred aspect ratio. Fullscreen remains viewer-controlled.
+
 Smart Crop never receives a `posterimage` parameter. Base or an explicit mode-off
 override supplies the asset thumbnail; when the mode is inherited from a named
 preset, poster handling stays with the native viewer.

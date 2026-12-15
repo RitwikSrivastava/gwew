@@ -16,6 +16,7 @@ import {
 import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
 import loadVideoPreset, { videoPresetStyles } from '../scripts/video-preset-loader.js';
 import decorateVideo from '../blocks/dm-video/dm-video.js';
+import checkVideoLayout from './dm-video-layout.test.js';
 import {
   readSetType, scene7SetDeliveryUrl, setTypeFromMime, setTypes, setViewerConfig, setViewerUrl,
 } from '../scripts/dm-sets.js';
@@ -1032,6 +1033,8 @@ try {
   await rejects(() => videoViewerParams('https://untrusted.example/adobe/assets/urn:aaid:aem:test/play', {}), 'Untrusted viewer hosts rejected');
   await rejects(() => videoViewerParams(`${videoHref}?controls=false`, {}), 'Query parameters cannot silently override JSON configuration');
   const videoHtml = baseVideoHtml(videoHref, alt, viewerConfig);
+  await checkVideoLayout();
+  passed.push('Cross-browser Smart Crop percentage-height sizing, centered controls, and fullscreen isolation');
   fixture.innerHTML = videoHtml;
   assert(readVideoSettings(fixture.firstElementChild).captions[0].label.includes('<not markup>')
     && !fixture.querySelector('not'), 'Viewer Config is ordinary escaped JSON text');
@@ -2041,9 +2044,11 @@ try {
   await ready;
   const child = frame.contentWindow;
   const childDoc = frame.contentDocument;
+  let failPluginPreset = false;
   child.fetch = async (url, options) => {
     if (String(url).endsWith('/smartCrops')) return Response.json(cropResponse);
     if (String(url).includes('/viewerPresets/') || String(url).endsWith('.css')) {
+      if (failPluginPreset) return new Response('', { status: 503 });
       return fetchPreset(String(url), options);
     }
     assert(String(url).startsWith('https://admin.da.live/config/'), 'Wrapper only reads DA config');
@@ -2458,8 +2463,9 @@ try {
   await waitFor(() => !childDoc.querySelector('#video-configurator form').hidden, 'Plugin preset hydration timed out');
   assert(
     insertions.length === 5 && childDoc.querySelector('[name="autoplay"]').checked
-    && !childDoc.querySelector('[name="controls"]').checked,
-    'Selector preset callbacks hydrate CCA without sending content through the real EW SDK',
+    && !childDoc.querySelector('[name="controls"]').checked
+    && childDoc.querySelector('[data-action="retry-video-preset"]').getClientRects().length === 0,
+    'Successful preset hydration hides Retry and does not send content through the real EW SDK',
   );
   childDoc.querySelector('[name="autoplay"]').checked = false;
   childDoc.querySelector('#select').click();
@@ -2516,6 +2522,27 @@ try {
     && readVideoConfig(pluginBase).preset === null
     && !Object.keys(readVideoConfig(pluginBase).overrides).length && closeRequests === 0,
     'Full CCA entry and EW MessageChannel insert Base with the same envelope and no stale preset overrides',
+  );
+  failPluginPreset = true;
+  props.handleAssetSelection([{
+    ...presetAsset,
+    _embedded: {
+      'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'approved' },
+    },
+  }]);
+  await waitFor(() => childDoc.querySelector('#video-configurator [role="alert"]'), 'Plugin preset load failure was not shown');
+  const retryPreset = childDoc.querySelector('[data-action="retry-video-preset"]');
+  assert(
+    retryPreset.getBoundingClientRect().width > 0 && childDoc.querySelector('#select').disabled,
+    'Retry is rendered after a real preset loading failure while confirmation stays disabled',
+  );
+  failPluginPreset = false;
+  retryPreset.click();
+  await waitFor(() => !childDoc.querySelector('#video-configurator form').hidden, 'Plugin preset retry timed out');
+  assert(
+    retryPreset.getClientRects().length === 0 && !childDoc.querySelector('#select').disabled
+      && insertions.length === 7,
+    'Successful retry removes the recovery button from layout without saving or changing selection',
   );
   channel.port1.close();
   editor.remove();

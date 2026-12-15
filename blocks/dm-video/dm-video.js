@@ -1,4 +1,7 @@
-import { readVideoConfig, videoDeliveryUrl, videoViewerParams } from '../../scripts/video-config.js';
+import {
+  readVideoConfig, resolveVideoSettings, videoDeliveryUrl, videoViewerParams,
+} from '../../scripts/video-config.js';
+import loadVideoPreset from '../../scripts/video-preset-loader.js';
 
 const viewerLoaders = new Map();
 
@@ -43,18 +46,6 @@ export default async function decorate(block) {
   if (!link) throw new Error('DM Video requires a video delivery link.');
   const url = videoDeliveryUrl(link.href);
   const params = videoViewerParams(url.href, config);
-  let presetStylesheet;
-  let presetStyleReady;
-  if (params.customcss) {
-    presetStylesheet = document.createElement('link');
-    presetStylesheet.rel = 'stylesheet';
-    presetStylesheet.href = params.customcss;
-    presetStyleReady = new Promise((resolve, reject) => {
-      presetStylesheet.onload = resolve;
-      presetStylesheet.onerror = () => reject(new Error('The video preset stylesheet could not be loaded.'));
-    });
-    delete params.customcss;
-  }
   const container = document.createElement('dm-video-player');
   container.id = `dm-video-${crypto.randomUUID()}`;
   const themeClass = `${container.id}-theme`;
@@ -63,44 +54,61 @@ export default async function decorate(block) {
   const title = link.title?.trim();
   container.setAttribute('aria-label', title && title !== link.href ? title : 'Video player');
   container.dataset.viewerConfig = JSON.stringify(config);
-  block.dataset.mode = config.mode;
+  const abort = new AbortController();
+  block.dataset.mode = config.overrides.mode ?? (config.preset ? '' : 'smartcrop');
   container.initialize = async () => {
+    const observer = new MutationObserver(() => {
+      if (!container.isConnected) abort.abort();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
     try {
-      const [Viewer] = await Promise.all([loadViewer(url), presetStyleReady]);
+      const [Viewer, baseline] = await Promise.all([
+        loadViewer(url),
+        config.preset
+          ? loadVideoPreset(url.href, config.preset, { signal: abort.signal }) : undefined,
+      ]);
       if (!container.isConnected) return;
+      const settings = resolveVideoSettings(config, baseline);
+      block.dataset.mode = settings.mode;
       // The hosted viewer accesses control-bar components during init even with controls off.
       const viewer = new Viewer({
-        containerId: container.id, params: { ...params, controls: true },
+        containerId: container.id,
+        params: { ...params, ...(!settings.controls ? { controls: true } : {}) },
       });
       const player = await viewer.init();
       if (!container.isConnected) {
         player?.dispose?.();
         return;
       }
-      if (!config.controls) player.player.controls(false);
+      if (!settings.controls) player.player.controls(false);
       // The viewer's Smart Crop manager otherwise reacts only to window resizes.
-      const resizeObserver = config.mode === 'smartcrop' ? new ResizeObserver(() => {
+      const resizeObserver = settings.mode === 'smartcrop' ? new ResizeObserver(() => {
         if (container.isConnected) player.smartCropManager?.handleResize?.();
       }) : undefined;
       resizeObserver?.observe(container);
-      const observer = new MutationObserver(() => {
+      observer.disconnect();
+      const cleanup = new MutationObserver(() => {
         if (!container.isConnected) {
-          observer.disconnect();
+          cleanup.disconnect();
           resizeObserver?.disconnect();
           player?.dispose?.();
         }
       });
-      observer.observe(document.body, { childList: true, subtree: true });
+      cleanup.observe(document.body, { childList: true, subtree: true });
     } catch {
+      if (!container.isConnected) return;
       const message = document.createElement('p');
       message.setAttribute('role', 'alert');
       message.textContent = 'This video could not be loaded. Check its delivery URL, preset stylesheet, viewer availability, and access permissions.';
       container.replaceChildren(message);
+    } finally {
+      observer.disconnect();
     }
   };
   // EW decorates replacement blocks detached, then mounts them after decoration resolves.
-  block.replaceChildren(container, ...(presetStylesheet ? [presetStylesheet] : []));
-  const declarations = Object.entries(config.styles).map(([name, value]) => `${name}: ${value};`);
+  block.replaceChildren(container);
+  const declarations = Object.entries(config.overrides.styles || {})
+    .map(([name, value]) => `${name}: ${value}${config.preset ? ' !important' : ''};`);
   if (declarations.length) {
     const stylesheet = document.createElement('style');
     stylesheet.textContent = `.dm-video-player.${themeClass} .video-js { ${declarations.join(' ')} }`;

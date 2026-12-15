@@ -10,9 +10,11 @@ import decorateColumns from '../blocks/columns/columns.js';
 import { discoverSmartCrops, selectedDmImage, withCropMetadata } from '../tools/content-advisor/smart-crops.js';
 import { readSmartCrops } from '../scripts/smart-crops.js';
 import {
-  readVideoConfig, validateVideoConfig, videoConfigFromPreset, videoDefaults, videoViewerParams,
+  readVideoConfig, resolveVideoSettings, validateVideoConfig, validateVideoSettings,
+  videoConfigFromPreset, videoDefaults, videoViewerParams,
 } from '../scripts/video-config.js';
 import { selectedDmVideo, videoBlockHtml } from '../tools/content-advisor/video.js';
+import loadVideoPreset, { videoPresetStyles } from '../scripts/video-preset-loader.js';
 import decorateVideo from '../blocks/dm-video/dm-video.js';
 import {
   readSetType, scene7SetDeliveryUrl, setTypeFromMime, setTypes, setViewerConfig, setViewerUrl,
@@ -25,11 +27,27 @@ const rejects = async (run, message) => {
   try { await run(); } catch { return; }
   throw new Error(message);
 };
+const baseVideoHtml = (href, title, overrides, block) => videoBlockHtml(href, title, {
+  preset: null, overrides: overrides || {},
+}, block);
+const readVideoSettings = (block) => resolveVideoSettings(readVideoConfig(block));
+const waitFor = (condition, message) => new Promise((resolve, reject) => {
+  const deadline = Date.now() + 5000;
+  const timer = setInterval(() => {
+    if (condition()) {
+      clearInterval(timer);
+      resolve();
+    } else if (Date.now() > deadline) {
+      clearInterval(timer);
+      reject(new Error(message));
+    }
+  }, 10);
+});
 const hasEditableVideoConfig = (block) => {
   const row = [...block.children].find((item) => item.children.length === 2
     && item.firstElementChild.textContent.trim().toLowerCase() === 'viewer config');
   return Object.keys(JSON.parse(row.lastElementChild.textContent)).sort().join(',')
-    === Object.keys(videoDefaults).sort().join(',');
+    === 'overrides,preset';
 };
 const base = 'https://delivery-example.adobeaemcloud.com/adobe/assets/urn:aaid:aem:test/as/image.avif';
 const select = (rendition) => selectedDeliveryUrl({ selectedMedia: [rendition] }, base);
@@ -806,12 +824,13 @@ try {
   }, { ...config, tierType: 'delivery' }), 'Malformed or modified base renditions cannot silently discard settings')));
   const presetStyle = '/adobe/assets/urn:aaid:aem:theme-test/original/as/Video-theme.1234.css';
   const presetSettings = {
-    description: 'Video theme',
+    description: null,
     modifiers: [
       { key: 'controls', value: '0' },
       { key: 'autoplay', value: '1' },
       { key: 'muted', value: '1' },
       { key: 'loop', value: '1' },
+      { key: 'mode', value: 'smartCrop' },
       { key: 'transition', value: 'fade,1,2' },
       { key: 'playbackrates', value: '0.5,1,1.5' },
       { key: 'initialbitrate', value: '500' },
@@ -824,51 +843,85 @@ try {
   };
   const presetMedia = { apiStyle: 'openapi', viewerPreset: 'Video-theme', settings: presetSettings };
   const presetAsset = { ...videoAsset, selectedMedia: [presetMedia] };
-  const presetConfig = videoConfigFromPreset({ name: 'Video-theme', settings: presetSettings });
-  const legacyPresetConfig = {
-    ...presetConfig, viewerPreset: { name: 'Video-theme', settings: presetSettings },
-  };
-  const legacyPresetHtml = (overrides = {}) => {
-    const block = new DOMParser().parseFromString(videoBlockHtml(`${videoHref}?viewerPreset=Video-theme`, alt, presetConfig), 'text/html').querySelector('.dm-video');
-    block.lastElementChild.lastElementChild.textContent = JSON.stringify({
-      ...legacyPresetConfig, ...overrides,
-    });
-    return block.outerHTML;
-  };
+  const presetConfig = { preset: 'Video-theme', overrides: {} };
+  const presetBaseline = videoConfigFromPreset({ name: 'Video-theme', settings: presetSettings });
   const resolvedPreset = resolveAssetSelection(presetAsset, { ...config, tierType: 'delivery' });
   assert(
     resolvedPreset.href === `${resolvedVideo.href}?viewerPreset=Video-theme`
-    && presetConfig.autoplay && !presetConfig.controls && presetConfig.muted && presetConfig.loop
-    && presetConfig.transition === 'fade,1,2'
-    && presetConfig.mode === 'smartcrop'
-    && Object.keys(presetConfig).sort().join(',') === Object.keys(videoDefaults).sort().join(','),
-    'Viewer presets initialize only editable typed settings, without a preset name, snapshot, or modifiers',
+    && presetBaseline.autoplay && !presetBaseline.controls
+    && presetBaseline.muted && presetBaseline.loop
+    && presetBaseline.transition === 'fade,1,2' && presetBaseline.mode === 'smartcrop',
+    'Viewer preset playback settings hydrate typed controls',
   );
   const presetParams = videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, {
-    ...presetConfig, autoplay: false,
+    ...presetConfig, overrides: { autoplay: false },
   });
   assert(
-    !presetParams.autoplay && !presetParams.controls && presetParams.muted && presetParams.loop
-    && presetParams.transition === 'fade,1,2' && presetParams.mode === 'smartcrop'
-    && ['playbackrates', 'initialbitrate', 'progressivebitrate', 'playback', 'isletterboxed',
-      'themescopeid', 'customcss', 'viewerpreset', 'viewerPreset', 'settings']
+    !presetParams.autoplay && presetParams.config === 'Video-theme'
+    && ['controls', 'muted', 'loop', 'transition', 'mode', 'playbackrates', 'initialbitrate',
+      'progressivebitrate', 'playback', 'isletterboxed', 'themescopeid', 'customcss',
+      'viewerpreset', 'viewerPreset', 'settings', 'language', 'captions']
       .every((key) => !Object.hasOwn(presetParams, key))
     && !presetParams.sources.DASH.includes('?') && !presetParams.sources.HLS.includes('?'),
-    'New preset blocks render from editable settings alone, without preset-only options or live preset lookup',
+    'Named presets forward only the preset reference, explicit override, and required media metadata',
   );
-  const legacyPresetParams = videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, {
-    ...legacyPresetConfig, autoplay: false,
-  });
+  const untouchedParams = videoViewerParams(videoHref, presetConfig);
   assert(
-    !legacyPresetParams.autoplay && !legacyPresetParams.controls
-    && legacyPresetParams.playbackrates.join(',') === '0.5,1,1.5'
-    && legacyPresetParams.initialbitrate === 500 && legacyPresetParams.progressivebitrate === 0
-    && legacyPresetParams.playback.type === 'auto' && legacyPresetParams.isletterboxed
-    && legacyPresetParams.themescopeid === 'dm-preset-test'
-    && legacyPresetParams.customcss === `https://delivery-example.adobeaemcloud.com${presetStyle}`
-    && !('viewerpreset' in legacyPresetParams),
-    'Existing unsaved legacy blocks still render their saved preset options, with local edits taking precedence',
+    Object.keys(untouchedParams).sort().join(',') === 'config,solution,sources',
+    'An untouched named preset does not freeze playback, layout, captions, or appearance defaults',
   );
+  const presetCss = `
+    .unrelated .video-js { --dm-accent-color: red; }
+    .dm-preset-test .video-js {
+      --dm-accent-color: #ffffff; --dm-icon-color: #abcdef !important;
+      --dm-control-bar-scale: 0.8em; --dm-big-play-aspect-ratio: 3/1.63332;
+      --dm-big-play-border-radius: 0.4em; --unknown: ignored;
+    }
+    .dm-preset-test .video-js { --dm-icon-color: red; --dm-control-bar-bg: #0066ff; }
+    .dm-preset-test .video-js:hover { --dm-accent-color: green; }
+    @media (max-width: 1px) { .dm-preset-test .video-js { --dm-accent-color: blue; } }
+    .dm-preset-test .vjs-playback-rate { display: block !important; }
+  `;
+  const presetRequests = [];
+  let deliveredPresetSettings = presetSettings;
+  let deliveredPresetCss = presetCss;
+  const fetchPreset = async (url, options) => {
+    presetRequests.push({ url, options });
+    const data = url.endsWith('.css') ? deliveredPresetCss
+      : JSON.stringify(url.endsWith('/Other-theme')
+        ? { modifiers: [{ key: 'muted', value: '1' }] } : deliveredPresetSettings);
+    return new Response(data, {
+      headers: { 'Content-Type': url.endsWith('.css') ? 'text/css' : 'application/json' },
+    });
+  };
+  const loadedPreset = await loadVideoPreset(videoHref, 'Video-theme', { fetchPreset, loadStyles: true });
+  assert(
+    loadedPreset.styles['--dm-accent-color'] === '#ffffff'
+    && loadedPreset.styles['--dm-control-bar-bg'] === '#0066ff'
+    && loadedPreset.styles['--dm-icon-color'] === '#abcdef'
+    && loadedPreset.styles['--dm-big-play-aspect-ratio'] === '3/1.63332'
+    && !Object.hasOwn(loadedPreset.styles, '--unknown')
+    && loadedPreset.transition === 'fade,1,2'
+    && presetRequests[0].url === 'https://delivery-example.adobeaemcloud.com/adobe/assets/viewerPresets/Video-theme'
+    && presetRequests[1].url === `https://delivery-example.adobeaemcloud.com${presetStyle}`
+    && presetRequests.every(({ options }) => options.credentials === 'omit'
+      && options.redirect === 'error' && options.signal instanceof AbortSignal)
+    && !fixture.querySelector('.dm-preset-test'),
+    'Preset hydration fetches anonymously on delivery and parses only safe scoped CSS with cascade priority',
+  );
+  await rejects(() => videoPresetStyles('.dm-preset-test .video-js { --dm-icon-color: url(https://evil.example/x); }', 'dm-preset-test'), 'Fetched CSS values cannot inject URLs');
+  await rejects(() => loadVideoPreset(videoHref, 'Video-theme', {
+    fetchPreset: async () => new Response(' '.repeat(256 * 1024 + 1), {
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  }), 'Oversized delivery responses are rejected');
+  await rejects(() => loadVideoPreset(videoHref, 'Video-theme', {
+    loadStyles: true,
+    fetchPreset: (url, options) => (url.endsWith('.css')
+      ? new Response('<html>Not a stylesheet</html>', { headers: { 'Content-Type': 'text/html' } })
+      : fetchPreset(url, options)),
+  }), 'A CSS endpoint returning an HTML error cannot silently hydrate an empty theme');
+  await rejects(() => loadVideoPreset(videoHref, '..', { fetchPreset }), 'Preset names cannot traverse the endpoint path');
   const invalidPreset = (settings) => resolveAssetSelection({
     ...videoAsset, selectedMedia: [{ ...presetMedia, settings }],
   }, { ...config, tierType: 'delivery' });
@@ -896,50 +949,18 @@ try {
     '/adobe/assets/urn:aaid:aem:theme-test/original/as/theme.css?auth=secret',
     '/adobe/assets/urn:aaid:aem:theme-test/original/as/theme.js',
   ].map((style) => rejects(() => invalidPreset({ style }), 'Preset styles must be credential-free CSS assets on the video delivery origin')));
-  const topLevelStyle = videoConfigFromPreset({
-    name: 'Top-level-style', settings: { style: presetStyle },
-  });
-  assert(
-    !('viewerPreset' in topLevelStyle)
-    && !('customcss' in videoViewerParams(`${videoHref}?viewerPreset=Top-level-style`, topLevelStyle)),
-    'Preset-only styles are not retained in newly initialized configurations',
-  );
-  await rejects(() => videoViewerParams(`${videoHref}?viewerPreset=Other`, legacyPresetConfig), 'Legacy URL and saved preset identity must agree');
-  assert(
-    videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, {}).controls,
-    'A named URL accepts editable-only settings without fetching or requiring a preset snapshot',
-  );
-  const urlOnlyConfig = {
-    autoplay: true,
-    controls: true,
-    loop: true,
-    muted: true,
-    responsive: true,
-    fill: true,
-    fluid: false,
-    mode: 'smartcrop',
-    transition: 'fade,1,2',
-    captions: [],
-    captionsLang: '',
-    styles: {},
-  };
-  const urlOnlyParams = videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, urlOnlyConfig);
-  assert(
-    !('config' in urlOnlyParams) && urlOnlyParams.autoplay && urlOnlyParams.muted
-    && urlOnlyParams.mode === 'smartcrop' && urlOnlyParams.transition === 'fade,1,2'
-    && !urlOnlyParams.sources.DASH.includes('?') && !urlOnlyParams.sources.HLS.includes('?'),
-    'A URL-only preset preserves explicit viewer settings without fetching the original preset',
-  );
-  assert(
-    !('config' in videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, {})),
-    'A URL-only preset also supports missing Viewer Config',
-  );
+  await rejects(() => videoViewerParams(`${videoHref}?viewerPreset=Other`, presetConfig), 'The URL and JSON preset identity must agree');
+  await Promise.all([
+    {}, { preset: 'Video-theme' }, { preset: null, overrides: null },
+    { preset: 'Video-theme', overrides: { viewerPreset: {} } },
+    { preset: 'Video-theme', overrides: {}, settings: presetSettings },
+  ].map((value) => rejects(() => validateVideoConfig(value), 'Malformed config envelopes are rejected')));
   await rejects(() => videoViewerParams(`${videoHref}?viewerPreset=Video-theme&viewerPreset=Other`, presetConfig), 'Duplicate preset query parameters are rejected');
   await rejects(() => videoViewerParams(`${videoHref}?viewerPreset=Video-theme&autoplay=true`, presetConfig), 'Other video query parameters remain forbidden');
-  passed.push('Video preset initialization, editable-only settings, legacy playback compatibility, and invalid payloads');
+  passed.push('Live video preset references, sparse overrides, scoped CSS hydration, and input validation');
   await rejects(() => resolveAssetSelection(videoAsset, config), 'Video also requires author-tier delivery approval');
   await rejects(() => resolveImageSelection(videoAsset, { ...config, tierType: 'delivery' }), 'Image-only resolver stays image-only');
-  const viewerConfig = validateVideoConfig({
+  const viewerConfig = validateVideoSettings({
     autoplay: true,
     muted: true,
     loop: true,
@@ -967,7 +988,7 @@ try {
       '--a11y-slider-track-color': '#7e96ab',
     },
   });
-  const viewerParams = videoViewerParams(videoHref, viewerConfig);
+  const viewerParams = videoViewerParams(videoHref, { preset: null, overrides: viewerConfig });
   assert(viewerParams.autoplay && !viewerParams.controls
     && viewerParams.language === 'en'
     && viewerParams.sources.DASH === videoHref.replace('/play', '/manifest.mpd')
@@ -975,16 +996,15 @@ try {
     && !Object.hasOwn(viewerParams, 'posterimage')
     && Array.isArray(viewerParams.captions), 'Embed API receives normalized playback/layout keys, caption objects, language, and asset manifests');
   assert(
-    !Object.hasOwn(videoViewerParams(videoHref, {}), 'posterimage')
+    !Object.hasOwn(videoViewerParams(videoHref), 'posterimage')
     && !Object.hasOwn(presetParams, 'posterimage')
-    && videoViewerParams(videoHref, { ...viewerConfig, mode: '' }).posterimage
+    && videoViewerParams(videoHref, { preset: null, overrides: { ...viewerConfig, mode: '' } }).posterimage
       === videoHref.replace('/play', '/as/thumbnail.jpeg?preferwebp=true'),
     'Default and preset Smart Crop omit the poster parameter; disabling Smart Crop restores the thumbnail',
   );
   assert(
-    !('styles' in viewerParams) && !('isletterboxed' in viewerParams)
-    && !('isLetterBoxed' in validateVideoConfig({ isLetterBoxed: false })),
-    'CSS styles are not viewer parameters and retired letterbox settings do not break older content',
+    !('styles' in viewerParams) && !('isletterboxed' in viewerParams),
+    'CSS styles are not forwarded as viewer parameters',
   );
   await Promise.all([
     null, [], 'color:red', { '--unknown': 'red' }, { color: 'red' },
@@ -995,29 +1015,30 @@ try {
     { '--dm-control-bar-scale': '-1em' }, { '--dm-big-play-scale': '0px' },
     { '--dm-big-play-border-radius': 'calc(1px + 2px)' },
     { '--dm-big-play-aspect-ratio': '16/0' },
-  ].map((styles) => rejects(() => validateVideoConfig({ styles }), 'Invalid CSS names, values, and declarations are rejected')));
-  await rejects(() => validateVideoConfig({ controls: 'false' }), 'String booleans are rejected');
+  ].map((styles) => rejects(() => validateVideoSettings({ styles }), 'Invalid CSS names, values, and declarations are rejected')));
+  await rejects(() => validateVideoSettings({ controls: 'false' }), 'String booleans are rejected');
   await Promise.all([true, null, 'unsupported'].map(
-    (mode) => rejects(() => validateVideoConfig({ mode }), 'Smart-crop mode rejects invalid types and values'),
+    (mode) => rejects(() => validateVideoSettings({ mode }), 'Smart-crop mode rejects invalid types and values'),
   ));
-  await rejects(() => validateVideoConfig({ transition: 'slide,-2,0.3' }), 'Invalid transition delays are rejected');
-  await rejects(() => validateVideoConfig({ customcss: 'https://example.com/style.css' }), 'Unconfigured viewer options cannot bypass the UI');
-  await rejects(() => validateVideoConfig({
+  await rejects(() => validateVideoSettings({ transition: 'slide,-2,0.3' }), 'Invalid transition delays are rejected');
+  await rejects(() => validateVideoSettings({ customcss: 'https://example.com/style.css' }), 'Unconfigured viewer options cannot bypass the UI');
+  await rejects(() => validateVideoSettings({
     // eslint-disable-next-line no-script-url -- Rejected regression payload.
     captions: [{ ...viewerConfig.captions[0], src: 'javascript:alert(1)' }],
   }), 'Unsafe caption URL rejected');
-  await rejects(() => validateVideoConfig({
+  await rejects(() => validateVideoSettings({
     captions: [viewerConfig.captions[0], viewerConfig.captions[0]],
   }), 'Multiple default tracks are rejected');
   await rejects(() => videoViewerParams('https://untrusted.example/adobe/assets/urn:aaid:aem:test/play', {}), 'Untrusted viewer hosts rejected');
   await rejects(() => videoViewerParams(`${videoHref}?controls=false`, {}), 'Query parameters cannot silently override JSON configuration');
-  const videoHtml = videoBlockHtml(videoHref, alt, viewerConfig);
+  const videoHtml = baseVideoHtml(videoHref, alt, viewerConfig);
   fixture.innerHTML = videoHtml;
-  assert(readVideoConfig(fixture.firstElementChild).captions[0].label.includes('<not markup>')
+  assert(readVideoSettings(fixture.firstElementChild).captions[0].label.includes('<not markup>')
     && !fixture.querySelector('not'), 'Viewer Config is ordinary escaped JSON text');
   decorateDmImages(fixture);
   assert(fixture.querySelector('a') && !fixture.querySelector('img'), 'Shared image normalization leaves video URLs alone');
   const appendHead = document.head.append.bind(document.head);
+  const originalFetch = window.fetch;
   const originalViewers = window.dmviewers;
   const embeds = [];
   const loaderRequests = [];
@@ -1035,16 +1056,26 @@ try {
 
     async init() {
       if (failedInit) throw new Error('Viewer initialization failed');
-      if (!this.options.params.controls) {
+      const { params } = this.options;
+      const inherited = params.config ? videoConfigFromPreset({
+        name: params.config, settings: deliveredPresetSettings,
+      }) : videoDefaults;
+      const effective = { ...inherited, ...params };
+      if (!effective.controls) {
         throw new TypeError("Cannot read properties of undefined (reading 'progressControl')");
       }
       const video = document.createElement('video');
       video.className = 'video-js';
-      video.controls = this.options.params.controls;
+      video.controls = effective.controls;
+      video.autoplay = effective.autoplay;
+      video.muted = effective.muted;
       const container = document.getElementById(this.options.containerId);
       container.replaceChildren(video);
-      if (this.options.params.themescopeid) {
-        container.classList.add(this.options.params.themescopeid);
+      if (params.config) {
+        container.classList.add('dm-preset-test');
+        const theme = document.createElement('style');
+        theme.textContent = presetCss;
+        container.append(theme);
       }
       if (pauseInit) await new Promise((resolve) => { finishInit = resolve; });
       return {
@@ -1067,9 +1098,10 @@ try {
       queueMicrotask(() => (failedLoader ? element.onerror() : element.onload()));
     });
   };
+  window.fetch = fetchPreset;
   try {
     const firstVideoBlock = fixture.firstElementChild;
-    const secondVideoBlock = new DOMParser().parseFromString(videoBlockHtml(videoHref, alt, {
+    const secondVideoBlock = new DOMParser().parseFromString(baseVideoHtml(videoHref, alt, {
       ...viewerConfig, controls: true, mode: '', styles: { '--dm-accent-color': '#00ff00' },
     }), 'text/html').body.firstElementChild;
     fixture.append(secondVideoBlock);
@@ -1092,13 +1124,13 @@ try {
       && embeds[0].params.captions[0].language === 'en'
       && embeds[0].params.muted && embeds[0].params.controls
       && containers[0].getAttribute('aria-label') === alt
-      && JSON.parse(containers[0].dataset.viewerConfig).muted
+      && JSON.parse(containers[0].dataset.viewerConfig).overrides.muted
       && !fixture.textContent.includes('Viewer Config'), 'One shared delivery loader receives media URLs derived from /play and options from saved JSON');
     assert(
       !containers[0].querySelector('video').controls
       && containers[1].querySelector('video').controls
       && embeds[0].params.mode === 'smartcrop' && embeds[1].params.mode === ''
-      && !JSON.parse(containers[0].dataset.viewerConfig).controls,
+      && !JSON.parse(containers[0].dataset.viewerConfig).overrides.controls,
       'Controls initialize before saved visibility applies, and each player receives its own saved smart-crop mode',
     );
     assert(
@@ -1182,19 +1214,24 @@ try {
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     assert(disposedPlayers === 3, 'Removing a deferred replacement disposes its player');
 
-    fixture.innerHTML = videoBlockHtml(`${videoHref}?viewerPreset=Video-theme`, alt, urlOnlyConfig);
+    deliveredPresetSettings = {
+      modifiers: [{ key: 'muted', value: '1' }, { key: 'mode', value: 'smartcrop' }],
+    };
+    fixture.innerHTML = videoBlockHtml(videoHref, alt, presetConfig);
     await decorateVideo(fixture.firstElementChild);
     assert(
       fixture.querySelector('video') && !fixture.querySelector('[role="alert"]')
-      && !('config' in embeds.at(-1).params)
-      && embeds.at(-1).params.muted && embeds.at(-1).params.mode === 'smartcrop'
-      && !JSON.parse(fixture.querySelector('.dm-video-player').dataset.viewerConfig).viewerPreset,
-      'URL-only preset authoring and rendering work without fabricating a saved snapshot',
+      && embeds.at(-1).params.config === 'Video-theme'
+      && Object.keys(embeds.at(-1).params).sort().join(',') === 'config,solution,sources'
+      && fixture.firstElementChild.dataset.mode === 'smartcrop'
+      && fixture.querySelector('video').muted,
+      'An untouched named preset renders without explicit settings and uses its effective Smart Crop mode',
     );
+    deliveredPresetSettings = presetSettings;
     fixture.replaceChildren();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
 
-    const retryHtml = videoBlockHtml(videoHref.replace('delivery-example', 'delivery-retry'), alt, {});
+    const retryHtml = baseVideoHtml(videoHref.replace('delivery-example', 'delivery-retry'), alt, {});
     failedLoader = true;
     fixture.innerHTML = retryHtml;
     await decorateVideo(fixture.firstElementChild);
@@ -1222,54 +1259,40 @@ try {
     await lateInitialization;
     assert(disposedPlayers === disposedBeforeRemoval + 1, 'A viewer removed during initialization is disposed when initialization finishes');
     pauseInit = false;
-    fixture.innerHTML = videoBlockHtml(`${videoHref}?viewerPreset=Video-theme`, alt, {
-      ...presetConfig, autoplay: false, styles: { '--dm-accent-color': '#123456' },
+    fixture.innerHTML = videoBlockHtml(videoHref, alt, {
+      ...presetConfig, overrides: { autoplay: false, styles: { '--dm-accent-color': '#123456' } },
     });
-    assert(hasEditableVideoConfig(fixture.firstElementChild), 'New preset blocks serialize exactly the same config keys as Base');
+    assert(hasEditableVideoConfig(fixture.firstElementChild), 'Preset blocks serialize exactly the same envelope as Base');
     await decorateVideo(fixture.firstElementChild);
     const editableEmbed = embeds[embeds.length - 1];
     assert(
       fixture.querySelector('video') && !fixture.querySelector('video').controls
-      && !editableEmbed.params.autoplay && editableEmbed.params.loop
+      && !editableEmbed.params.autoplay && editableEmbed.params.config === 'Video-theme'
+      && !('loop' in editableEmbed.params) && !('mode' in editableEmbed.params)
       && !('playbackrates' in editableEmbed.params) && !('themescopeid' in editableEmbed.params)
       && !fixture.querySelector('link[rel="stylesheet"]')
-      && getComputedStyle(fixture.querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#123456',
-      'New preset playback uses only edited behavior and CCA appearance, without loading the discarded theme',
+      && getComputedStyle(fixture.querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#123456'
+      && getComputedStyle(fixture.querySelector('.video-js')).getPropertyValue('--dm-icon-color').trim() === '#abcdef',
+      'Named preset playback and CSS inherit live while only explicit per-instance deltas override them',
     );
-    fixture.innerHTML = legacyPresetHtml({
-      autoplay: false, styles: { '--dm-accent-color': '#123456' },
+    const savedLiveVideo = videoBlockHtml(videoHref, alt, {
+      ...presetConfig, overrides: { autoplay: false },
     });
-    const presetBlock = fixture.firstElementChild;
-    const presetRendering = decorateVideo(presetBlock);
-    const presetStylesheet = presetBlock.querySelector('link[rel="stylesheet"]');
+    deliveredPresetSettings = {
+      modifiers: [{ key: 'autoplay', value: '1' }, { key: 'muted', value: '1' }],
+    };
+    fixture.innerHTML = savedLiveVideo;
+    await decorateVideo(fixture.firstElementChild);
     assert(
-      presetStylesheet?.href === `https://delivery-example.adobeaemcloud.com${presetStyle}`,
-      'Preset CSS resolves on the video delivery host and belongs to the block, not localhost',
+      !fixture.querySelector('video').autoplay && fixture.querySelector('video').muted
+      && fixture.firstElementChild.dataset.mode === ''
+      && !('mode' in embeds.at(-1).params) && !('muted' in embeds.at(-1).params),
+      'Backend preset changes reach untouched playback/layout values without replacing explicit author edits',
     );
-    presetStylesheet.href = 'data:text/css,.dm-preset-test .video-js { --dm-accent-color: red; --dm-icon-color: blue; }';
-    await presetRendering;
-    const presetEmbed = embeds[embeds.length - 1];
-    assert(
-      presetBlock.querySelector('video') && !presetBlock.querySelector('video').controls
-      && !presetEmbed.params.autoplay && presetEmbed.params.playbackrates.length === 3
-      && presetEmbed.params.themescopeid === 'dm-preset-test'
-      && !('customcss' in presetEmbed.params) && !('viewerpreset' in presetEmbed.params)
-      && getComputedStyle(presetBlock.querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#123456'
-      && getComputedStyle(presetBlock.querySelector('.video-js')).getPropertyValue('--dm-icon-color').trim() === 'blue',
-      'Legacy preset CSS and playback remain unchanged until the author saves the block again',
-    );
-    fixture.innerHTML = legacyPresetHtml();
-    const failedPresetRendering = decorateVideo(fixture.firstElementChild);
-    const embedsBeforeStyleFailure = embeds.length;
-    fixture.querySelector('link[rel="stylesheet"]').onerror();
-    await failedPresetRendering;
-    assert(
-      fixture.querySelector('[role="alert"]')
-      && embeds.length === embedsBeforeStyleFailure,
-      'An unavailable preset stylesheet is an explicit load failure, not an apparently successful unthemed player',
-    );
+    deliveredPresetSettings = presetSettings;
   } finally {
     document.head.append = appendHead;
+    window.fetch = originalFetch;
     window.dmviewers = originalViewers;
   }
   fixture.innerHTML = '<div class="dm-video wide" data-block-index="97">'
@@ -1281,13 +1304,13 @@ try {
   };
   assert(selectedDmVideo(videoSnapshot)?.classList.contains('wide'), 'Video destination uses EW block ordinal');
   const authoredVideoBlock = selectedDmVideo(videoSnapshot);
-  const replacementVideo = videoBlockHtml(videoHref, alt, viewerConfig, authoredVideoBlock);
+  const replacementVideo = baseVideoHtml(videoHref, alt, viewerConfig, authoredVideoBlock);
   fixture.innerHTML = replacementVideo;
-  const clearedVideo = videoBlockHtml(videoHref, alt, {}, fixture.firstElementChild);
+  const clearedVideo = baseVideoHtml(videoHref, alt, {}, fixture.firstElementChild);
   fixture.innerHTML = clearedVideo;
   assert(!fixture.querySelector('[data-block-index]') && fixture.querySelector('.wide')
     && fixture.firstElementChild.children.length === 2
-    && readVideoConfig(fixture.firstElementChild).captions.length === 0, 'Replacing a video retains variants and clears old configuration without duplicate rows');
+    && readVideoSettings(fixture.firstElementChild).captions.length === 0, 'Replacing a video retains variants and clears old configuration without duplicate rows');
 
   fixture.innerHTML = '<p id="status"></p><div id="video-configurator" hidden></div><button id="select" disabled>Select</button>';
   let videoSubscriber;
@@ -1446,18 +1469,19 @@ try {
   await videoPanel.handleSelection([videoAsset]);
   const insertedVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(
-    JSON.parse(insertedVideo.lastElementChild.lastElementChild.textContent).mode === 'smartcrop',
-    'Default-on smart crop is explicitly saved as mode=smartcrop in the authored block JSON',
+    !Object.hasOwn(readVideoConfig(insertedVideo).overrides, 'mode')
+      && readVideoConfig(insertedVideo).preset === null,
+    'Untouched Base Smart Crop inherits the block default instead of saving a redundant override',
   );
-  assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
-    && readVideoConfig(insertedVideo).styles['--dm-accent-color'] === 'rgba(255, 0, 0, 0.25)'
-    && readVideoConfig(insertedVideo).styles['--dm-big-play-border-radius'] === '1.5em'
-    && readVideoConfig(insertedVideo).styles['--dm-control-bar-scale'] === '1.5em'
-    && readVideoConfig(insertedVideo).styles['--dm-big-play-scale'] === '2em'
-    && readVideoConfig(insertedVideo).styles['--dm-big-play-aspect-ratio'] === '1.25/1'
-    && !('--dm-icon-color' in readVideoConfig(insertedVideo).styles)
-    && readVideoConfig(insertedVideo).transition.startsWith('slide,')
-    && readVideoConfig(insertedVideo).captions[0].language === 'en'
+  assert(!videoOptions && readVideoSettings(insertedVideo).autoplay
+    && readVideoSettings(insertedVideo).styles['--dm-accent-color'] === 'rgba(255, 0, 0, 0.25)'
+    && readVideoSettings(insertedVideo).styles['--dm-big-play-border-radius'] === '1.5em'
+    && readVideoSettings(insertedVideo).styles['--dm-control-bar-scale'] === '1.5em'
+    && readVideoSettings(insertedVideo).styles['--dm-big-play-scale'] === '2em'
+    && readVideoSettings(insertedVideo).styles['--dm-big-play-aspect-ratio'] === '1.25/1'
+    && !('--dm-icon-color' in readVideoSettings(insertedVideo).styles)
+    && readVideoSettings(insertedVideo).transition.startsWith('slide,')
+    && readVideoSettings(insertedVideo).captions[0].language === 'en'
     && insertedVideo.querySelector('a').href === videoHref, 'New video insertion saves /play and UI-configured JSON together');
   videoSubscriber({ ...videoSnapshot, html: replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"') });
   videoPanel.handleAssetSelection([]);
@@ -1475,16 +1499,16 @@ try {
   };
   videoSubscriber({
     ...videoSnapshot,
-    html: videoBlockHtml(videoHref, alt, { ...viewerConfig, styles: preciseStyles })
+    html: baseVideoHtml(videoHref, alt, { ...viewerConfig, styles: preciseStyles })
       .replace('class="dm-video"', 'class="dm-video" data-block-index="97"'),
   });
   await videoPanel.handleSelection([videoAsset]);
   const preciseVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(
-    readVideoConfig(preciseVideo).styles['--dm-control-bar-scale'] === '96px'
-    && readVideoConfig(preciseVideo).styles['--dm-big-play-scale'] === '1.234567rem'
-    && readVideoConfig(preciseVideo).styles['--dm-big-play-aspect-ratio'] === '3/1.63332'
-    && readVideoConfig(preciseVideo).styles['--dm-big-play-border-radius'] === '50%'
+    readVideoSettings(preciseVideo).styles['--dm-control-bar-scale'] === '96px'
+    && readVideoSettings(preciseVideo).styles['--dm-big-play-scale'] === '1.234567rem'
+    && readVideoSettings(preciseVideo).styles['--dm-big-play-aspect-ratio'] === '3/1.63332'
+    && readVideoSettings(preciseVideo).styles['--dm-big-play-border-radius'] === '50%'
     && controlSizeSlider.max >= 96,
     'Untouched sliders preserve exact saved units, ratios, precision, and values outside the default range',
   );
@@ -1495,10 +1519,10 @@ try {
   await videoPanel.handleSelection([videoAsset]);
   assert(
     videoOptions.replace && videoOptions.expected.blockIndex === 0
-    && !readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).loop
-    && readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles['--dm-control-bar-scale'] === '25px'
-    && readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles['--dm-big-play-border-radius'] === '75%'
-    && !('--dm-accent-color' in readVideoConfig(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles),
+    && !readVideoSettings(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).loop
+    && readVideoSettings(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles['--dm-control-bar-scale'] === '25px'
+    && readVideoSettings(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles['--dm-big-play-border-radius'] === '75%'
+    && !('--dm-accent-color' in readVideoSettings(new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video')).styles),
     'Existing DM Video replacement is guarded, saves edited options, and clears blank style overrides',
   );
   fixture.querySelector('[data-reset-style="--dm-control-bar-scale"]').click();
@@ -1507,30 +1531,30 @@ try {
   await videoPanel.handleSelection([videoAsset]);
   const resetVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(
-    !('--dm-control-bar-scale' in readVideoConfig(resetVideo).styles)
-    && !('--dm-big-play-aspect-ratio' in readVideoConfig(resetVideo).styles)
-    && !('--dm-big-play-border-radius' in readVideoConfig(resetVideo).styles)
-    && readVideoConfig(resetVideo).styles['--dm-big-play-scale'] === '1.234567rem'
+    !('--dm-control-bar-scale' in readVideoSettings(resetVideo).styles)
+    && !('--dm-big-play-aspect-ratio' in readVideoSettings(resetVideo).styles)
+    && !('--dm-big-play-border-radius' in readVideoSettings(resetVideo).styles)
+    && readVideoSettings(resetVideo).styles['--dm-big-play-scale'] === '1.234567rem'
     && controlSizeSlider.value === 1,
     'Reset restores viewer defaults by removing only the selected slider overrides',
   );
   videoSubscriber({
     ...videoSnapshot,
-    html: videoBlockHtml(videoHref, alt, {
+    html: baseVideoHtml(videoHref, alt, {
       styles: { '--dm-big-play-aspect-ratio': '8/1' },
     }).replace('class="dm-video"', 'class="dm-video" data-block-index="97"'),
   });
   await videoPanel.handleSelection([videoAsset]);
   const customShape = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(
-    readVideoConfig(customShape).styles['--dm-big-play-aspect-ratio'] === '8/1',
+    readVideoSettings(customShape).styles['--dm-big-play-aspect-ratio'] === '8/1',
     'An untouched legacy shape outside the new slider range is not overwritten',
   );
   await changeSlider(shapeSlider, '3.75');
   await videoPanel.handleSelection([videoAsset]);
   const boundedShape = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
   assert(
-    readVideoConfig(boundedShape).styles['--dm-big-play-aspect-ratio'] === '3.75/1'
+    readVideoSettings(boundedShape).styles['--dm-big-play-aspect-ratio'] === '3.75/1'
     && shapeSlider.min === 0.25 && shapeSlider.max === 4,
     'Editing a legacy shape still uses the fixed 1:4 to 4:1 quarter-step slider range',
   );
@@ -1548,7 +1572,7 @@ try {
     + '<button id="choose-asset" hidden>Choose another asset</button><button id="select" disabled>Select</button>';
   const firstLayoutVideo = replacementVideo.replace('class="dm-video wide"', 'class="dm-video wide" data-block-index="97"');
   const otherVideoHref = videoHref.replace('video-test', 'other-video');
-  const otherLayoutVideo = videoBlockHtml(otherVideoHref, 'Other video', {
+  const otherLayoutVideo = baseVideoHtml(otherVideoHref, 'Other video', {
     muted: true, styles: { '--dm-accent-color': '#123456' },
   }).replace('class="dm-video"', 'class="dm-video" data-block-index="98"');
   const layoutSnapshot = {
@@ -1615,7 +1639,7 @@ try {
     && layoutUpdates[0].expected.html === updatedLayoutSnapshot.html
     && layoutUpdates[0].expected.blockIndex === 0
     && savedLayoutVideo.querySelector('a').href === videoHref
-    && readVideoConfig(savedLayoutVideo).styles['--dm-accent-color'] === '#654321',
+    && readVideoSettings(savedLayoutVideo).styles['--dm-accent-color'] === '#654321',
     'Updating a selected Layout video preserves its asset and uses guarded replacement, not CA resolution',
   );
   const secondLayoutSnapshot = { ...layoutSnapshot, selection: { blockIndex: 1 } };
@@ -1670,8 +1694,15 @@ try {
     + '<button id="select" disabled>Select</button>';
   let presetSubscriber;
   const presetInsertions = [];
+  let presetFetch = fetchPreset;
+  let releasePreset;
+  presetFetch = async (url, options) => {
+    if (!url.endsWith('.css')) await new Promise((resolve) => { releasePreset = resolve; });
+    return fetchPreset(url, options);
+  };
   const presetPanel = mountPanel({
     root: fixture,
+    fetchPreset: (url, options) => presetFetch(url, options),
     resolveSelection: (asset) => resolveAssetSelection(asset, { ...config, tierType: 'delivery' }),
     actions: {
       subscribeLiveDocument(callback) { presetSubscriber = callback; },
@@ -1681,8 +1712,18 @@ try {
       },
     },
   });
+  const presetReady = () => waitFor(
+    () => !fixture.querySelector('#video-configurator form').hidden,
+    'Video preset hydration timed out',
+  );
   presetSubscriber({ editable: true, html: '', selection: { blockIndex: null } });
   presetPanel.handleAssetSelection([presetAsset]);
+  assert(fixture.querySelector('#select').disabled, 'Confirmation waits for preset and CSS hydration');
+  await presetPanel.handleSelection([presetAsset]);
+  assert(!presetInsertions.length, 'Premature SDK completion cannot save unhydrated defaults');
+  releasePreset();
+  presetFetch = fetchPreset;
+  await presetReady();
   assert(
     presetInsertions.length === 0
     && fixture.querySelector('[name="mode"]').checked
@@ -1690,8 +1731,15 @@ try {
     && !fixture.querySelector('[name="controls"]').checked
     && fixture.querySelector('[name="delay"]').value === 1
     && fixture.querySelector('[name="duration"]').value === 2
-    && !fixture.querySelector('[data-video-preset]'),
-    'Selecting a preset hydrates editable CCA settings without retaining preset metadata or inserting anything',
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#ffffff'
+    && fixture.querySelector('[data-style="--dm-control-bar-scale"]').value === 0.8,
+    'Selecting a preset hydrates playback, transitions, colors, and sizes without inserting anything',
+  );
+  await presetPanel.handleSelection([presetAsset]);
+  const untouchedBlock = new DOMParser().parseFromString(presetInsertions.pop().html, 'text/html').querySelector('.dm-video');
+  assert(
+    JSON.stringify(readVideoConfig(untouchedBlock)) === JSON.stringify(presetConfig),
+    'Confirming an untouched preset saves its name and an empty overrides object',
   );
   fixture.querySelector('[name="autoplay"]').checked = false;
   fixture.querySelector('#video-configurator .configurator-close').click();
@@ -1701,6 +1749,7 @@ try {
     'Closing preset settings clears the pending selection without saving',
   );
   presetPanel.handleAssetSelection([presetAsset]);
+  await presetReady();
   assert(
     fixture.querySelector('[name="autoplay"]').checked,
     'Reselecting a preset after closing discards the cancelled draft and restores preset settings',
@@ -1720,6 +1769,7 @@ try {
     selectedMedia: [{ ...presetMedia, viewerPreset: 'Other-theme', settings: { modifiers: [{ key: 'muted', value: '1' }] } }],
   };
   presetPanel.handleAssetSelection([anotherPreset]);
+  await presetReady();
   assert(
     !fixture.querySelector('[name="autoplay"]').checked
     && fixture.querySelector('[name="controls"]').checked
@@ -1727,16 +1777,17 @@ try {
     && fixture.querySelector('[name="delay"]').value === 2,
     'A different preset on the same video resets to the new preset rather than keeping stale settings',
   );
-  assert(smartCropSwitch.checked, 'Choosing a different preset restores the default-on smart-crop setting');
+  assert(!smartCropSwitch.checked, 'A preset without a crop mode inherits native Smart Crop off');
   const confirmBaseVideo = async (baseAsset) => {
     presetPanel.handleAssetSelection([anotherPreset]);
     presetPanel.handleAssetSelection([baseAsset]);
     await presetPanel.handleSelection([baseAsset]);
     const baseVideo = new DOMParser().parseFromString(presetInsertions.pop().html, 'text/html').querySelector('.dm-video');
-    const baseConfig = readVideoConfig(baseVideo);
+    const baseConfig = readVideoSettings(baseVideo);
     assert(
-      !baseConfig.viewerPreset && !baseConfig.muted && baseConfig.controls
+      readVideoConfig(baseVideo).preset === null && !baseConfig.muted && baseConfig.controls
       && baseConfig.mode === 'smartcrop'
+      && !Object.keys(readVideoConfig(baseVideo).overrides).length
       && baseVideo.querySelector('a').href === resolvedVideo.href,
       'Choosing the implicit or explicit base video clears preset metadata, URL reference, and settings',
     );
@@ -1744,33 +1795,48 @@ try {
   await confirmBaseVideo(videoAsset);
   await confirmBaseVideo(baseVideoAsset);
   presetPanel.handleAssetSelection([presetAsset]);
+  await presetReady();
   fixture.querySelector('[name="autoplay"]').checked = false;
   smartCropSwitch.checked = false;
   fixture.querySelector('[name="--dm-accent-color"]').value = '#123456';
-  fixture.querySelector('#select').click();
-  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  await presetPanel.handleSelection([presetAsset]);
   const savedPresetHtml = presetInsertions[0].html;
   const savedPreset = new DOMParser().parseFromString(savedPresetHtml, 'text/html').querySelector('.dm-video');
   assert(
     savedPreset.querySelector('a').href === resolvedPreset.href
-    && !readVideoConfig(savedPreset).autoplay
-    && readVideoConfig(savedPreset).mode === ''
+    && readVideoConfig(savedPreset).preset === 'Video-theme'
+    && !readVideoConfig(savedPreset).overrides.autoplay
+    && readVideoConfig(savedPreset).overrides.mode === ''
     && videoViewerParams(savedPreset.querySelector('a').href, readVideoConfig(savedPreset)).mode === ''
-    && readVideoConfig(savedPreset).styles['--dm-accent-color'] === '#123456'
+    && readVideoConfig(savedPreset).overrides.styles['--dm-accent-color'] === '#123456'
+    && Object.keys(readVideoConfig(savedPreset).overrides).sort().join(',') === 'autoplay,mode,styles'
     && hasEditableVideoConfig(savedPreset),
-    'CCA Select inserts the named URL and only editable settings atomically, retaining local edits',
+    'CCA Select saves the preset reference and only edited fields atomically',
   );
+  deliveredPresetSettings = {
+    ...presetSettings,
+    modifiers: presetSettings.modifiers.map((item) => {
+      if (item.key === 'loop') return { ...item, value: '0' };
+      if (item.key === 'transition') return { ...item, value: 'fade,3,0.75' };
+      return item;
+    }),
+  };
+  deliveredPresetCss = presetCss.replace('0.8em', '1.1em').replace('#ffffff', '#eeeeee');
   presetSubscriber({
     editable: true,
     selection: { blockIndex: 0 },
     html: savedPresetHtml.replace('class="dm-video"', 'class="dm-video" data-block-index="0"'),
   });
+  await presetReady();
   assert(
     !fixture.querySelector('[name="autoplay"]').checked
     && !fixture.querySelector('[name="mode"]').checked
     && !fixture.querySelector('[name="controls"]').checked
-    && fixture.querySelector('[name="delay"]').value === 1,
-    'Reopening a saved preset block restores edited values without a preset snapshot or live defaults',
+    && !fixture.querySelector('[name="loop"]').checked
+    && fixture.querySelector('[name="delay"]').value === 3
+    && fixture.querySelector('[data-style="--dm-control-bar-scale"]').value === 1.1
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#123456',
+    'Reopening imports current backend playback and CSS while preserving explicit overrides',
   );
   fixture.querySelector('[name="muted"]').checked = false;
   await presetPanel.handleSelection([]);
@@ -1778,46 +1844,79 @@ try {
   assert(
     presetInsertions[1].options.replace
     && updatedPreset.querySelector('a').href === resolvedPreset.href
-    && !readVideoConfig(updatedPreset).muted
-    && readVideoConfig(updatedPreset).mode === ''
+    && readVideoConfig(updatedPreset).overrides.muted === false
+    && readVideoConfig(updatedPreset).overrides.mode === ''
+    && !Object.hasOwn(readVideoConfig(updatedPreset).overrides, 'transition')
+    && !Object.hasOwn(readVideoConfig(updatedPreset).overrides, 'loop')
     && hasEditableVideoConfig(updatedPreset),
-    'Updating a preset block retains its URL and editable-only settings with guarded replacement',
+    'Guarded updates preserve inheritance and add only newly edited fields',
   );
-  const legacyHtml = legacyPresetHtml({
-    autoplay: false, mode: '', styles: { '--dm-accent-color': '#654321' },
-  });
+  fixture.querySelector('[name="autoplay"]').checked = true;
+  fixture.querySelector('[name="--dm-accent-color"]').value = '';
+  fixture.querySelector('[name="--dm-accent-color"]').dispatchEvent(new Event('change'));
+  await changeSlider(fixture.querySelector('[data-style="--dm-control-bar-scale"]'), '2');
+  fixture.querySelector('[data-reset-style="--dm-control-bar-scale"]').click();
+  await presetPanel.handleSelection([]);
+  const revertedPreset = new DOMParser().parseFromString(presetInsertions.at(-1).html, 'text/html').querySelector('.dm-video');
+  assert(
+    !Object.hasOwn(readVideoConfig(revertedPreset).overrides, 'autoplay')
+    && !Object.hasOwn(readVideoConfig(revertedPreset).overrides, 'styles')
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#eeeeee'
+    && fixture.querySelector('[data-style="--dm-control-bar-scale"]').value === 1.1,
+    'Reverting edits or resetting appearance removes overrides and restores current inherited values',
+  );
+  fixture.querySelector('[data-action="reset-video-overrides"]').click();
+  await presetPanel.handleSelection([]);
+  const resetPreset = new DOMParser().parseFromString(presetInsertions.at(-1).html, 'text/html').querySelector('.dm-video');
+  assert(
+    JSON.stringify(readVideoConfig(resetPreset)) === JSON.stringify(presetConfig)
+    && fixture.querySelector('[name="mode"]').checked,
+    'Reset to preset releases all explicit overrides without dropping the preset reference',
+  );
   presetSubscriber({
     editable: true,
     selection: { blockIndex: 0 },
-    html: legacyHtml.replace('class="dm-video"', 'class="dm-video" data-block-index="0"'),
+    html: videoBlockHtml(resolvedPreset.href, alt, {
+      preset: 'Video-theme', overrides: { muted: true },
+    }).replace('class="dm-video"', 'class="dm-video" data-block-index="0"'),
   });
-  assert(
-    !fixture.querySelector('[name="autoplay"]').checked
-    && !fixture.querySelector('[name="mode"]').checked
-    && !fixture.querySelector('[name="controls"]').checked
-    && fixture.querySelector('[name="--dm-accent-color"]').value === '#654321',
-    'Legacy snapshots hydrate the editor without overwriting existing top-level edits',
-  );
-  fixture.querySelector('[name="controls"]').checked = true;
-  fixture.querySelector('[name="loop"]').checked = false;
+  await presetReady();
   await presetPanel.handleSelection([]);
-  const migratedPreset = new DOMParser().parseFromString(presetInsertions[2].html, 'text/html').querySelector('.dm-video');
+  const explicitMatchingPreset = new DOMParser().parseFromString(presetInsertions.at(-1).html, 'text/html').querySelector('.dm-video');
   assert(
-    presetInsertions[2].options.replace && hasEditableVideoConfig(migratedPreset)
-    && migratedPreset.querySelector('a').href === `${videoHref}?viewerPreset=Video-theme`
-    && readVideoConfig(migratedPreset).controls && !readVideoConfig(migratedPreset).loop
-    && readVideoConfig(migratedPreset).mode === ''
-    && readVideoConfig(migratedPreset).styles['--dm-accent-color'] === '#654321',
-    'Saving a legacy preset removes the entire snapshot while preserving the URL and current editable values',
-  );
-  const directlyMigratedPreset = new DOMParser().parseFromString(videoBlockHtml(`${videoHref}?viewerPreset=Video-theme`, alt, legacyPresetConfig), 'text/html').querySelector('.dm-video');
-  assert(
-    hasEditableVideoConfig(directlyMigratedPreset)
-    && readVideoConfig(directlyMigratedPreset).muted
-    && !readVideoConfig(directlyMigratedPreset).controls,
-    'The serializer also removes snapshots when called directly with legacy configuration',
+    readVideoConfig(explicitMatchingPreset).overrides.muted === true,
+    'An existing explicit override survives when a backend update happens to match its value',
   );
   presetSubscriber({ editable: true, html: '', selection: { blockIndex: null } });
+  presetFetch = async (url, options) => {
+    if (url.endsWith('/Video-theme')) await new Promise((resolve) => { releasePreset = resolve; });
+    return fetchPreset(url, options);
+  };
+  presetPanel.handleAssetSelection([presetAsset]);
+  presetPanel.handleAssetSelection([anotherPreset]);
+  await presetReady();
+  releasePreset();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  assert(
+    fixture.querySelector('#video-configurator sp-help-text').textContent.includes('Other-theme')
+    && !fixture.querySelector('[name="autoplay"]').checked,
+    'A late result from a previous preset cannot overwrite the current selection',
+  );
+  presetFetch = async () => new Response('', { status: 503 });
+  presetPanel.handleAssetSelection([presetAsset]);
+  await waitFor(() => fixture.querySelector('#video-configurator [role="alert"]'), 'Preset failure was not shown');
+  const beforeFailedSave = presetInsertions.length;
+  await presetPanel.handleSelection([presetAsset]);
+  assert(
+    fixture.querySelector('#select').disabled && presetInsertions.length === beforeFailedSave,
+    'Failed preset loading cannot save fallback values or reuse an earlier draft',
+  );
+  presetFetch = fetchPreset;
+  fixture.querySelector('[data-action="retry-video-preset"]').click();
+  await presetReady();
+  assert(!fixture.querySelector('#select').disabled, 'Failed preset loading can be retried safely');
+  deliveredPresetSettings = presetSettings;
+  deliveredPresetCss = presetCss;
   const invalidPresetAsset = {
     ...presetAsset, selectedMedia: [{ ...presetMedia, settings: null }],
   };
@@ -1829,7 +1928,7 @@ try {
     && fixture.querySelector('#select').disabled && presetInsertions.length === insertionCount,
     'Invalid presets disable pending confirmation and cannot reuse a previous valid draft',
   );
-  passed.push('CCA preset hydration, same-video preset changes, draft preservation, Select confirmation, reopening, and guarded updates');
+  passed.push('CCA live preset/CSS hydration, sparse saves, backend updates, resets, stale loads, retry, and guarded updates');
 
   /* eslint-disable import/no-unresolved -- Exercise the same hosted modules as EW. */
   const [{ getSchema, aem2doc, doc2aem }, { DOMParser: ProseParser, Y }] = await Promise.all([
@@ -1896,20 +1995,20 @@ try {
   aem2doc(`<body><main><div>${videoHtml}</div></main></body>`, videoDoc);
   const storedVideo = new DOMParser().parseFromString(doc2aem(videoDoc), 'text/html').querySelector('.dm-video');
   assert(storedVideo.querySelector('a').getAttribute('href') === videoHref
-    && readVideoConfig(storedVideo).styles['--dm-accent-color'] === '#ff6600'
-    && readVideoConfig(storedVideo).captions[0].label === viewerConfig.captions[0].label
-    && readVideoConfig(storedVideo).transition === viewerConfig.transition, 'Video URL and viewer/caption JSON survive the official EW/DA serialization roundtrip');
+    && readVideoSettings(storedVideo).styles['--dm-accent-color'] === '#ff6600'
+    && readVideoSettings(storedVideo).captions[0].label === viewerConfig.captions[0].label
+    && readVideoSettings(storedVideo).transition === viewerConfig.transition, 'Video URL and viewer/caption JSON survive the official EW/DA serialization roundtrip');
   videoDoc.destroy();
   const presetDoc = new Y.Doc();
   aem2doc(`<body><main><div>${savedPresetHtml}</div></main></body>`, presetDoc);
   const storedPreset = new DOMParser().parseFromString(doc2aem(presetDoc), 'text/html').querySelector('.dm-video');
   assert(
     storedPreset.querySelector('a').getAttribute('href') === resolvedPreset.href
-    && !readVideoConfig(storedPreset).autoplay
+    && !readVideoConfig(storedPreset).overrides.autoplay
     && hasEditableVideoConfig(storedPreset)
-    && readVideoConfig(storedPreset).mode === ''
-    && readVideoConfig(storedPreset).styles['--dm-accent-color'] === '#123456',
-    'Named URL and editable-only overrides survive official EW/DA serialization without a snapshot',
+    && readVideoConfig(storedPreset).overrides.mode === ''
+    && readVideoConfig(storedPreset).overrides.styles['--dm-accent-color'] === '#123456',
+    'Named URL and sparse overrides survive official EW/DA serialization without a snapshot',
   );
   presetDoc.destroy();
   await Promise.all(Object.keys(setTypes).map(async (type) => {
@@ -1942,8 +2041,11 @@ try {
   await ready;
   const child = frame.contentWindow;
   const childDoc = frame.contentDocument;
-  child.fetch = async (url) => {
+  child.fetch = async (url, options) => {
     if (String(url).endsWith('/smartCrops')) return Response.json(cropResponse);
+    if (String(url).includes('/viewerPresets/') || String(url).endsWith('.css')) {
+      return fetchPreset(String(url), options);
+    }
     assert(String(url).startsWith('https://admin.da.live/config/'), 'Wrapper only reads DA config');
     return new Response(JSON.stringify({
       data: [
@@ -2262,7 +2364,7 @@ try {
   const savedVideo = new DOMParser().parseFromString(insertions[3].html, 'text/html').querySelector('.dm-video');
   assert(
     insertions.length === 4 && insertions[3].replace
-      && !readVideoConfig(savedVideo).loop && readVideoConfig(savedVideo).captions.length === 1,
+      && !readVideoSettings(savedVideo).loop && readVideoSettings(savedVideo).captions.length === 1,
     'Full plugin and real EW SDK save the configured video URL and caption JSON together',
   );
   channel.port1.postMessage({
@@ -2353,6 +2455,7 @@ try {
       'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'approved' },
     },
   }]);
+  await waitFor(() => !childDoc.querySelector('#video-configurator form').hidden, 'Plugin preset hydration timed out');
   assert(
     insertions.length === 5 && childDoc.querySelector('[name="autoplay"]').checked
     && !childDoc.querySelector('[name="controls"]').checked,
@@ -2375,11 +2478,12 @@ try {
   const pluginPreset = new DOMParser().parseFromString(insertions[5], 'text/html').querySelector('.dm-video');
   assert(
     pluginPreset.querySelector('a').href === `${videoHref}?viewerPreset=Video-theme`
-    && !readVideoConfig(pluginPreset).autoplay
+    && !readVideoConfig(pluginPreset).overrides.autoplay
     && hasEditableVideoConfig(pluginPreset)
-    && !readVideoConfig(pluginPreset).controls && readVideoConfig(pluginPreset).muted
+    && readVideoConfig(pluginPreset).preset === 'Video-theme'
+    && Object.keys(readVideoConfig(pluginPreset).overrides).join(',') === 'autoplay'
     && closeRequests === 0,
-    'Full CCA entry, selector callback, Select footer, and EW MessageChannel save the preset URL and editable settings only',
+    'Full CCA entry, selector callback, Select footer, and EW SDK save the preset reference and only the changed value',
   );
   props.handleAssetSelection([{
     ...baseVideoAsset,
@@ -2409,8 +2513,9 @@ try {
   const pluginBase = new DOMParser().parseFromString(insertions[6], 'text/html').querySelector('.dm-video');
   assert(
     pluginBase.querySelector('a').href === videoHref
-    && !readVideoConfig(pluginBase).viewerPreset && closeRequests === 0,
-    'Full CCA entry and EW MessageChannel insert Base without the previous preset URL or snapshot',
+    && readVideoConfig(pluginBase).preset === null
+    && !Object.keys(readVideoConfig(pluginBase).overrides).length && closeRequests === 0,
+    'Full CCA entry and EW MessageChannel insert Base with the same envelope and no stale preset overrides',
   );
   channel.port1.close();
   editor.remove();

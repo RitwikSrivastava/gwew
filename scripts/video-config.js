@@ -1,6 +1,4 @@
-import {
-  validateViewerPreset, videoPresetName, viewerPresetOptions, viewerPresetStylesheet,
-} from './video-presets.js';
+import { videoPresetName, viewerPresetOptions } from './video-presets.js';
 
 export const videoDefaults = {
   autoplay: false,
@@ -78,23 +76,12 @@ export function videoDeliveryUrl(value) {
   return url;
 }
 
-export function validateVideoConfig(value = {}) {
+export function validateVideoSettings(value = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
-    || Object.keys(value).some((key) => !Object.hasOwn(videoDefaults, key)
-      && !['isLetterBoxed', 'viewerPreset'].includes(key))) {
-    throw new Error('Viewer Config must be an object containing supported video options only.');
+    || Object.keys(value).some((key) => !Object.hasOwn(videoDefaults, key))) {
+    throw new Error('Video overrides must contain supported video options only.');
   }
-  const preset = Object.hasOwn(value, 'viewerPreset')
-    ? validateViewerPreset(value.viewerPreset) : undefined;
-  const options = preset ? viewerPresetOptions(preset) : {};
-  const presetDefaults = Object.fromEntries(Object.keys(videoDefaults)
-    .filter((key) => Object.hasOwn(options, key.toLowerCase()))
-    .map((key) => [key, options[key.toLowerCase()]]));
-  const config = { ...videoDefaults, ...presetDefaults, ...value };
-  // Older authored blocks may still contain this retired option.
-  delete config.isLetterBoxed;
-  // Keep legacy playback intact until CCA saves the block again.
-  if (preset) config.viewerPreset = preset;
+  const config = { ...videoDefaults, ...value };
   config.styles = validateVideoStyles(config.styles);
   Object.entries(videoDefaults).forEach(([key, fallback]) => {
     if (typeof fallback === 'boolean' && typeof config[key] !== 'boolean') {
@@ -139,39 +126,66 @@ export function validateVideoConfig(value = {}) {
 }
 
 export function videoConfigFromPreset(preset) {
-  const config = validateVideoConfig({ viewerPreset: preset });
-  delete config.viewerPreset;
-  return config;
+  const options = viewerPresetOptions(preset);
+  return validateVideoSettings({
+    // A named preset uses native viewer defaults, not Base's default-on Smart Crop.
+    mode: '',
+    ...Object.fromEntries(Object.keys(videoDefaults)
+      .filter((key) => Object.hasOwn(options, key.toLowerCase()))
+      .map((key) => [key, options[key.toLowerCase()]])),
+  });
+}
+
+export function validateVideoConfig(value = { preset: null, overrides: {} }) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || Object.keys(value).some((key) => !['preset', 'overrides'].includes(key))
+    || (value.preset !== null && typeof value.preset !== 'string')) {
+    throw new Error('Viewer Config must contain preset (a name or null) and overrides.');
+  }
+  const normalized = validateVideoSettings(value.overrides);
+  if (!value.overrides || typeof value.overrides !== 'object' || Array.isArray(value.overrides)) {
+    throw new Error('Video overrides must be an object.');
+  }
+  return {
+    preset: value.preset === null ? null : videoPresetName(value.preset),
+    overrides: Object.fromEntries(Object.keys(value.overrides)
+      .map((key) => [key, normalized[key]])),
+  };
+}
+
+export function resolveVideoSettings(value, baseline = videoDefaults) {
+  const { overrides } = validateVideoConfig(value);
+  return validateVideoSettings({
+    ...baseline,
+    ...overrides,
+    styles: { ...baseline.styles, ...overrides.styles },
+  });
 }
 
 export function videoViewerParams(href, value) {
   const url = videoDeliveryUrl(href);
   const config = validateVideoConfig(value);
   const reference = url.searchParams.get('viewerPreset');
-  if (reference && config.viewerPreset && reference !== config.viewerPreset.name) {
+  if (reference && reference !== config.preset) {
     throw new Error('The video link and saved Viewer Config select different presets. Reselect the preset in CCA.');
   }
-  const presetOptions = config.viewerPreset ? viewerPresetOptions(config.viewerPreset) : {};
-  if (Object.hasOwn(presetOptions, 'customcss')) {
-    presetOptions.customcss = viewerPresetStylesheet(presetOptions.customcss, url.href);
-  }
+  const settings = config.preset ? config.overrides : resolveVideoSettings(config);
   const asset = new URL(url.href);
   asset.pathname = asset.pathname.replace(/\/play$/, '');
   asset.search = '';
-  const params = Object.fromEntries(Object.entries(config).map(([key, item]) => [
+  const params = Object.fromEntries(Object.entries(settings).map(([key, item]) => [
     key.toLowerCase(), item,
   ]));
   delete params.captionslang;
   delete params.styles;
-  delete params.viewerpreset;
   return {
-    ...presetOptions,
+    ...(config.preset ? { config: config.preset } : {}),
     ...params,
-    language: config.captionsLang || undefined,
+    ...(Object.hasOwn(settings, 'captionsLang') ? { language: settings.captionsLang || '' } : {}),
     solution: 'polaris',
-    ...(config.mode === 'smartcrop' ? {} : {
+    ...(settings.mode === '' ? {
       posterimage: `${asset.href}/as/thumbnail.jpeg?preferwebp=true`,
-    }),
+    } : {}),
     sources: { DASH: `${asset.href}/manifest.mpd`, HLS: `${asset.href}/manifest.m3u8` },
   };
 }
@@ -180,5 +194,6 @@ export function readVideoConfig(block) {
   const rows = [...block.children].filter((row) => row.children.length === 2
     && row.firstElementChild.textContent.trim().toLowerCase() === 'viewer config');
   if (rows.length > 1) throw new Error('DM Video has duplicate Viewer Config rows.');
-  return validateVideoConfig(rows.length ? JSON.parse(rows[0].lastElementChild.textContent) : {});
+  return validateVideoConfig(rows.length
+    ? JSON.parse(rows[0].lastElementChild.textContent) : undefined);
 }

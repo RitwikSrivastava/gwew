@@ -1,8 +1,10 @@
 import './vendor/spectrum.min.js';
 import settingsHeader from './settings-header.js';
 import {
-  validateVideoConfig, videoDefaults, videoDeliveryUrl, videoStyleFields, videoViewerParams,
+  resolveVideoSettings, validateVideoConfig, validateVideoSettings,
+  videoDefaults, videoDeliveryUrl, videoStyleFields, videoViewerParams,
 } from '../../scripts/video-config.js';
+import loadVideoPreset from '../../scripts/video-preset-loader.js';
 
 export function isVideoAsset(asset) {
   const mime = asset?.mimetype || asset?.['dc:format'];
@@ -30,9 +32,9 @@ function videoLink(href, title) {
 export function videoBlockHtml(href, title, value, block) {
   const config = validateVideoConfig(value);
   const url = videoDeliveryUrl(href);
-  if (config.viewerPreset) url.searchParams.set('viewerPreset', config.viewerPreset.name);
+  if (config.preset) url.searchParams.set('viewerPreset', config.preset);
+  else url.searchParams.delete('viewerPreset');
   videoViewerParams(url.href, config);
-  delete config.viewerPreset;
   const clone = block ? block.cloneNode(true) : document.createElement('div');
   clone.classList.add('dm-video');
   const metadataRows = [...clone.children].filter((row) => row.children.length === 2
@@ -157,7 +159,7 @@ function colorPicker(input, definition) {
   const sync = () => {
     const color = input.value.trim() || definition.placeholder;
     try {
-      validateVideoConfig({ styles: { [input.name]: color } });
+      validateVideoSettings({ styles: { [input.name]: color } });
       swatch.color = color;
       swatch.nothing = false;
       const [r, g, b, a] = channels(color);
@@ -206,7 +208,7 @@ function colorPicker(input, definition) {
   return () => { sync(); close(); };
 }
 
-function styleSlider(parent, name, definition) {
+function styleSlider(parent, name, definition, resetValue) {
   const wrapper = document.createElement('div');
   wrapper.className = 'video-field video-slider-field';
   const slider = document.createElement('sp-slider');
@@ -219,7 +221,7 @@ function styleSlider(parent, name, definition) {
   reset.size = 's';
   reset.textContent = 'Reset';
   reset.dataset.resetStyle = name;
-  reset.setAttribute('aria-label', `Reset ${definition.label.toLowerCase()} to viewer default`);
+  reset.setAttribute('aria-label', `Reset ${definition.label.toLowerCase()} to inherited value`);
   const ratio = definition.type === 'ratio';
   const radius = definition.type === 'radius';
   const proportions = document.createElement('span');
@@ -307,21 +309,40 @@ function styleSlider(parent, name, definition) {
   slider.addEventListener('input', updateValue);
   slider.addEventListener('change', updateValue);
   reset.addEventListener('click', () => {
-    control.value = '';
+    control.value = resetValue();
     slider.focus();
   });
   control.value = '';
   return control;
 }
 
-export default function mountVideoConfigurator(root, { onClose = () => {} } = {}) {
+export default function mountVideoConfigurator(root, {
+  onClose = () => {}, onChange = () => {}, fetchPreset = fetch,
+} = {}) {
   const container = root.querySelector('#video-configurator');
   if (!container) return null;
+  let authored = validateVideoConfig();
+  let baseline = videoDefaults;
+  let initial = resolveVideoSettings(authored);
+  let ready = true;
+  let request;
+  let sourceHref;
+  const resetStyles = new Set();
   const hint = document.createElement('sp-help-text');
-  hint.textContent = 'Customize appearance, playback, and captions for this EDS block. Autoplay with sound may be blocked by the browser.';
+  const retry = document.createElement('sp-button');
+  retry.textContent = 'Retry loading preset';
+  retry.type = 'button';
+  retry.variant = 'secondary';
+  retry.hidden = true;
+  retry.dataset.action = 'retry-video-preset';
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
-  container.append(settingsHeader('Video viewer', onClose), hint, form);
+  container.append(settingsHeader('Video viewer', onClose), hint, retry, form);
+  const resetAll = document.createElement('sp-button');
+  resetAll.type = 'button';
+  resetAll.variant = 'secondary';
+  resetAll.treatment = 'outline';
+  resetAll.dataset.action = 'reset-video-overrides';
   const tabs = document.createElement('sp-tabs');
   tabs.selected = 'appearance';
   tabs.label = 'Video viewer settings';
@@ -335,7 +356,7 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
     tabs.append(tab, panel);
     return [value, panel];
   }));
-  form.append(tabs);
+  form.append(resetAll, tabs);
   const options = document.createElement('fieldset');
   const legend = document.createElement('legend');
   legend.textContent = 'Playback and layout';
@@ -358,18 +379,27 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
   const stylesLegend = document.createElement('legend');
   stylesLegend.textContent = 'Viewer appearance';
   const stylesHint = document.createElement('sp-help-text');
-  stylesHint.textContent = 'Choose colors and adjust sizes, corner rounding, and shape. Reset sliders or leave color fields blank for viewer defaults.';
+  stylesHint.textContent = 'Choose colors and adjust sizes, corner rounding, and shape. Reset sliders or clear color fields to inherit the preset or block defaults.';
   styles.append(stylesLegend, stylesHint);
   panels.appearance.append(styles);
   const stylePreviews = [];
   const styleInputs = Object.entries(videoStyleFields).map(([name, definition]) => {
     if (['length', 'radius', 'ratio'].includes(definition.type)) {
-      return styleSlider(styles, name, definition);
+      return styleSlider(styles, name, definition, () => {
+        resetStyles.add(name);
+        return baseline.styles[name] || '';
+      });
     }
     const input = field(styles, name, definition.label);
     input.placeholder = definition.placeholder;
     input.maxlength = 100;
     if (definition.type === 'color') stylePreviews.push(colorPicker(input, definition));
+    input.addEventListener('change', () => {
+      if (input.value.trim()) return;
+      resetStyles.add(name);
+      input.value = baseline.styles[name] || '';
+      stylePreviews.forEach((sync) => sync());
+    });
     return input;
   });
   const transition = document.createElement('fieldset');
@@ -417,24 +447,80 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
   };
   add.addEventListener('click', () => addTrack());
   const control = (name) => form.querySelector(`[name="${name}"]`);
-  return {
+  const render = () => {
+    const config = resolveVideoSettings(authored, baseline);
+    initial = config;
+    tabs.selected = 'appearance';
+    Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
+    smartCrop.checked = config.mode === 'smartcrop';
+    styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
+    stylePreviews.forEach((sync) => sync());
+    const [effect, hideDelay, animationDuration] = config.transition.split(',');
+    control('effect').value = effect;
+    delay.value = Number(hideDelay);
+    duration.value = Number(animationDuration);
+    control('captionsLang').value = config.captionsLang;
+    tracks.replaceChildren();
+    config.captions.forEach(addTrack);
+    resetAll.textContent = authored.preset ? 'Reset to preset' : 'Reset to block defaults';
+    hint.textContent = authored.preset
+      ? `Preset: ${authored.preset}. Only your overrides are saved; unchanged settings follow preset updates.`
+      : 'Customize appearance, playback, and captions for this block. Unchanged settings use block defaults.';
+    hint.setAttribute('role', 'status');
+    retry.hidden = true;
+    form.hidden = false;
+    ready = true;
+  };
+  resetAll.addEventListener('click', () => {
+    authored = { preset: authored.preset, overrides: {} };
+    resetStyles.clear();
+    render();
+  });
+  const editor = {
+    get ready() { return ready; },
     show(visible) { container.hidden = !visible; },
-    reset(value = {}) {
-      const config = validateVideoConfig(value);
-      tabs.selected = 'appearance';
-      Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
-      smartCrop.checked = config.mode === 'smartcrop';
-      styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
-      stylePreviews.forEach((sync) => sync());
-      const [effect, hideDelay, animationDuration] = config.transition.split(',');
-      control('effect').value = effect;
-      delay.value = Number(hideDelay);
-      duration.value = Number(animationDuration);
-      control('captionsLang').value = config.captionsLang;
-      tracks.replaceChildren();
-      config.captions.forEach(addTrack);
+    clear() {
+      request?.abort();
+      request = undefined;
+      ready = false;
+    },
+    load(href, value) {
+      editor.clear();
+      authored = validateVideoConfig(value);
+      resetStyles.clear();
+      if (!authored.preset) {
+        if (href) videoViewerParams(href, authored);
+        baseline = videoDefaults;
+        render();
+        onChange();
+        return Promise.resolve();
+      }
+      sourceHref = videoDeliveryUrl(href).href;
+      videoViewerParams(sourceHref, authored);
+      const current = new AbortController();
+      request = current;
+      hint.textContent = `Loading preset ${authored.preset} and its appearance...`;
+      hint.setAttribute('role', 'status');
+      retry.hidden = true;
+      form.hidden = true;
+      onChange();
+      return loadVideoPreset(sourceHref, authored.preset, {
+        fetchPreset, signal: current.signal, loadStyles: true,
+      }).then((settings) => {
+        if (request !== current) return;
+        baseline = settings;
+        render();
+        onChange();
+      }).catch(() => {
+        if (request !== current || current.signal.aborted) return;
+        hint.textContent = 'The video preset or its appearance could not be loaded. Check delivery access and retry. Nothing was saved.';
+        hint.setAttribute('role', 'alert');
+        retry.hidden = false;
+        onChange();
+      });
     },
     read() {
+      if (!ready) throw new Error('Wait for the video preset and its appearance to load before saving.');
       const missing = [...form.querySelectorAll('sp-textfield')].find(
         (input) => input.required && !input.value.trim(),
       );
@@ -459,17 +545,31 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
         ]),
       ));
       try {
-        validateVideoConfig({ styles: config.styles });
+        validateVideoSettings({ styles: config.styles });
       } catch (error) {
         tabs.selected = 'appearance';
         throw error;
       }
       try {
-        return validateVideoConfig(config);
+        const values = validateVideoSettings(config);
+        const overrides = Object.fromEntries(Object.keys(videoDefaults).filter((key) => key !== 'styles'
+          && (JSON.stringify(values[key]) !== JSON.stringify(baseline[key])
+            || (Object.hasOwn(authored.overrides, key)
+              && JSON.stringify(values[key]) === JSON.stringify(initial[key]))))
+          .map((key) => [key, values[key]]));
+        const styleOverrides = Object.fromEntries(Object.entries(values.styles)
+          .filter(([name, value]) => value !== baseline.styles[name]
+            || (!resetStyles.has(name) && Object.hasOwn(authored.overrides.styles || {}, name)
+              && value === initial.styles[name])));
+        if (Object.keys(styleOverrides).length) overrides.styles = styleOverrides;
+        return validateVideoConfig({ preset: authored.preset, overrides });
       } catch (error) {
         tabs.selected = 'behavior';
         throw error;
       }
     },
   };
+  retry.addEventListener('click', () => editor.load(sourceHref, authored));
+  render();
+  return editor;
 }

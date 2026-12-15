@@ -1,5 +1,6 @@
 export function videoPresetName(value) {
-  if (typeof value !== 'string' || !/^[.\w-]+$/.test(value)) {
+  if (typeof value !== 'string' || value.length > 200
+    || !/^[.\w-]+$/.test(value) || ['.', '..'].includes(value)) {
     throw new Error('The video viewer preset needs a valid preset name.');
   }
   return value;
@@ -14,7 +15,7 @@ export function validateViewerPreset(value) {
   const { settings } = value;
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
     || Object.keys(settings).some((key) => !['modifiers', 'description', 'style'].includes(key))
-    || (settings.description !== undefined && typeof settings.description !== 'string')
+    || (settings.description != null && typeof settings.description !== 'string')
     || (settings.style !== undefined && typeof settings.style !== 'string')
     || (settings.modifiers !== undefined && (!Array.isArray(settings.modifiers)
       || settings.modifiers.some((modifier) => !modifier || typeof modifier !== 'object'

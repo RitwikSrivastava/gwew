@@ -8,12 +8,12 @@ import mountImageCropEditor from './image-crops.js';
 import { readSmartCrops } from '../../scripts/smart-crops.js';
 import { imageHasPreset, readImageConfig } from '../../scripts/image-config.js';
 import mountVideoConfigurator, { selectedDmVideo, videoBlockHtml } from './video.js';
-import { readVideoConfig, videoConfigFromPreset, videoDeliveryUrl } from '../../scripts/video-config.js';
+import { readVideoConfig, videoDeliveryUrl } from '../../scripts/video-config.js';
 import { selectedDmSet, setBlockHtml } from './sets.js';
 
 export default function mountPanel({
   actions, resolveSelection, insertAsLink = false, root = document, fetchCrops = fetch,
-  fetchMetadata = fetch,
+  fetchMetadata = fetch, fetchPreset = fetch,
   onContextChange = () => {},
 }) {
   const status = root.querySelector('#status');
@@ -75,12 +75,13 @@ export default function mountPanel({
     videoDestination = undefined;
     videoKey = undefined;
     selectedAssets = [];
+    videoConfigurator?.clear();
     showVideoEditor(false);
     if (!block || !videoConfigurator) return;
     const link = block.querySelector('a[href]');
     if (!link) throw new Error('The selected DM Video needs a video delivery link.');
     const { href } = videoDeliveryUrl(link.getAttribute('href'));
-    videoConfigurator.reset(readVideoConfig(block));
+    videoConfigurator.load(href, readVideoConfig(block));
     videoDestination = { href, alt: link.title || '', isVideo: true };
     showVideoEditor(true);
   };
@@ -112,6 +113,7 @@ export default function mountPanel({
     videoConfigurator?.show(video);
     if (!video) {
       videoKey = undefined;
+      videoConfigurator?.clear();
       return;
     }
     const id = asset['repo:assetId'] || asset['repo:id'];
@@ -120,21 +122,27 @@ export default function mountPanel({
     if (key !== videoKey) {
       const block = selectedDmVideo(liveDocument);
       const href = block?.querySelector('a[href]')?.getAttribute('href');
-      const config = href && id && new URL(href).pathname.endsWith(`/${id}/play`)
-        ? readVideoConfig(block) : {};
-      videoConfigurator?.reset(preset ? videoConfigFromPreset(preset) : config);
+      let config = href && id && new URL(href).pathname.endsWith(`/${id}/play`)
+        ? readVideoConfig(block) : undefined;
+      if (preset) config = { preset: preset.name, overrides: {} };
+      else if (config?.preset) config = undefined;
+      const result = preset ? resolveSelection(selection) : undefined;
+      if (result?.error) throw new Error(result.error);
+      videoConfigurator?.load(result?.href, config);
       videoKey = key;
     }
   };
   const updateSelect = () => {
     select.disabled = busy || !editable || (editingImage ? !imageEditor?.ready
-      : !editingVideo && selectedAssets.length !== 1);
+      : (!editingVideo && selectedAssets.length !== 1)
+        || ((editingVideo || (configurator && !configurator.hidden)) && !videoConfigurator?.ready));
     if (chooseAsset) chooseAsset.disabled = busy;
     root.querySelectorAll('.configurator-close').forEach((button) => { button.disabled = busy; });
   };
   const closeSettings = () => {
     if (busy) return;
     if (editingImage) imageEditor.clear();
+    videoConfigurator?.clear();
     selectedAssets = [];
     videoKey = undefined;
     showEditor(null);
@@ -147,7 +155,9 @@ export default function mountPanel({
       selector.focus();
     }
   };
-  videoConfigurator = mountVideoConfigurator(root, { onClose: closeSettings });
+  videoConfigurator = mountVideoConfigurator(root, {
+    onClose: closeSettings, onChange: updateSelect, fetchPreset,
+  });
   imageEditor = selector && chooseAsset ? mountImageCropEditor(root, {
     fetchMetadata, onChange: updateSelect, onClose: closeSettings,
   }) : null;
@@ -163,6 +173,7 @@ export default function mountPanel({
     if (changedContext) {
       selectedAssets = [];
       videoKey = undefined;
+      videoConfigurator?.clear();
       videoConfigurator?.show(false);
     }
     try {
@@ -212,6 +223,9 @@ export default function mountPanel({
         prepareVideo(selectedAssets.length === 1 ? selectedAssets[0] : null);
       } catch (error) {
         selectedAssets = [];
+        videoKey = undefined;
+        videoConfigurator?.clear();
+        videoConfigurator?.show(false);
         status.setAttribute('role', 'alert');
         status.textContent = error.message;
       }
@@ -393,8 +407,9 @@ export default function mountPanel({
         return;
       }
       if (!editingVideo) {
-        videoConfigurator.reset(readVideoConfig(selectedDmVideo(liveDocument)));
-      }
+        const selected = selectedDmVideo(liveDocument);
+        videoConfigurator.load(videoDestination.href, readVideoConfig(selected));
+      } else videoConfigurator.clear();
       selectedAssets = [];
       videoKey = undefined;
       showVideoEditor(!editingVideo);

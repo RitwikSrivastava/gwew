@@ -259,25 +259,34 @@ viewer presets listed below it. Base inserts the normal `/play` URL without a
 viewer preset; switching from a preset back to Base clears its initialized values
 and resets playback settings to the defaults. An explicit base selection must
 be unmodified; unsupported modifiers or conflicting preset settings fail visibly.
-Choosing a viewer preset fills in
-the preset's playback and transition settings without inserting anything.
-You can change those settings and add appearance overrides before clicking
+Choosing a viewer preset fetches its current settings and theme stylesheet
+from the video's delivery origin. It fills playback, transition, and supported
+appearance controls without inserting anything. CSS is parsed in an unattached
+stylesheet: only allowlisted variables from the matching theme-scoped `.video-js`
+rule are read; arbitrary CSS is not applied to CCA.
+You can change those settings before clicking
 **Select**. Choosing another preset on the same video replaces the draft with
 that preset's settings; repeated callbacks for the same selection preserve edits.
-The saved Video link ends in `/play?viewerPreset=<name>`. Viewer Config contains
-only editable playback, layout, transition, caption, and `styles` values, with
-the same shape as Base rendition. The preset is used only to initialize those
-controls: no `viewerPreset`, name, settings, or modifiers snapshot is saved.
-Preset-only options such as playback rates, bitrates, playback format,
-letterboxing, and theme CSS are not retained. Unsupported or malformed options
-still fail visibly during selection.
+**Select** and **Update video** stay disabled until loading finishes. Failures
+show an error with a retry action; late results cannot overwrite another draft.
 
-The published block uses saved editable values, not a live preset lookup.
-Blank appearance controls use viewer defaults; nonblank controls override them
-for this block. Reopening restores current values without reapplying the
-original preset. Existing blocks with a saved snapshot continue to render
-unchanged until saved again; **Update video** removes their snapshot while
-preserving current editable settings and the named Video URL.
+Viewer Config always uses `{"preset":null,"overrides":{}}`. Base uses `null`
+and block defaults; a preset uses its name, for example
+`{"preset":"Video-theme","overrides":{"autoplay":true}}`.
+Only explicit edits are saved under `overrides`; appearance edits use its
+`styles` object. An untouched preset saves an empty overrides object, not a
+settings or CSS snapshot. The Video link ends in `/play?viewerPreset=<name>`
+when selected, and `/play` for Base. Bare `{}` and the earlier flat settings
+format are not supported.
+
+Published playback passes the live preset name as the viewer's `config` and
+only authored parameter/style overrides. Preset-only options such as playback
+rates, bitrates, playback format, letterboxing, and theme CSS remain managed by
+the native viewer. Reopening fetches the latest baseline before overlaying saved
+edits. Backend preset updates therefore reach every unmodified setting.
+Reverting a draft to its baseline removes that override. Clear a color field
+or reset a slider to inherit its current preset value. **Reset to preset** releases
+all overrides; Base offers **Reset to block defaults**.
 
 This selector preview discovers presets through
 `https://no1010042v2xrgt.corp.adobe.com:8443/adobe/assets/viewerPresets`,
@@ -301,14 +310,14 @@ Read-only documents cannot be updated.
 Click **Choose another asset** to return to the asset browser and replace the
 selected video's asset; **Back to video settings** reloads its saved settings.
 Changing modes discards unsaved configuration edits. A different asset resets
-the controls to viewer defaults.
+the controls to block defaults unless a preset is selected.
 Captions have an HTTPS WebVTT URL, label, language, kind, and optional default.
 Autoplay remains subject to browser policies. Overlays, chapters, arbitrary
 viewer parameters, custom delivery domains, and Scene7 videos are not included.
 **Viewer appearance** controls the viewer's supported CSS variables, including
 colors, control-bar/play-button sizes, play-button shape, and accessible slider
-color. Leave a field blank to use the viewer default. Overrides are saved under
-`styles` in the same JSON and scoped to the individual video.
+color. Leave a field blank to inherit its baseline. Overrides are saved under
+`overrides.styles` in the same JSON and scoped to the individual video.
 Click a color swatch to open its Spectrum picker: saturation/brightness area,
 hue slider, and opacity slider. Exact CSS values remain editable in the text field.
 Control-bar size, play-button size, and play-button corner radius use horizontal
@@ -318,7 +327,7 @@ Play-button shape uses a Tall-to-Wide slider with a live ratio readout instead
 of a raw aspect-ratio field or button preview.
 It ranges from 1:4 to 4:1 in 0.25 ratio increments.
 Existing ratios are preserved until adjusted.
-Each slider's **Reset** button removes its override and restores the viewer default.
+Each slider's **Reset** button removes its override and restores its inherited value.
 See [DM Video](../../blocks/dm-video/README.md) for the JSON contract and runtime.
 
 ### Insert a media set

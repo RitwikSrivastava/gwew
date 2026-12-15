@@ -1,105 +1,109 @@
 # DM Video
 
-Displays an approved Dynamic Media OpenAPI video with per-video viewer settings.
-Use the Content Advisor panel to select a video and configure playback, layout,
-appearance, control-bar transitions, and WebVTT captions before clicking **Select**.
+Displays an approved Dynamic Media OpenAPI video with configurable playback,
+layout, appearance, control-bar transitions, and WebVTT captions.
 
-The panel inserts this block at the cursor, or updates a selected DM Video block
-using EW's guarded replacement. With CCA open, selecting an existing DM Video
-in EW Layout opens its saved settings directly. Click **Update video** to save
-without choosing the asset again, or **Choose another asset** to replace it.
-**Back to video settings** reloads saved settings, discarding unsaved edits.
-Selecting a different asset starts with defaults unless a viewer preset is selected.
+With CCA open, choose a video or select an existing DM Video in EW Layout.
+**Select** inserts at the cursor; **Update video** uses guarded replacement.
+**Choose another asset** opens the picker. **Back to video settings** reloads
+saved settings and discards unsaved edits.
 
 | DM Video | |
 | --- | --- |
 | Video | A link to `https://delivery-p123-e456.adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play` |
-| Viewer Config | `{"autoplay":false,"controls":true,"loop":false,"muted":false,"responsive":true,"fill":true,"fluid":false,"mode":"smartcrop","transition":"fade,2,0.5","captions":[],"captionsLang":"","styles":{"--dm-accent-color":"#ff6600","--dm-control-bar-scale":"1.2em"}}` |
+| Viewer Config | `{"preset":null,"overrides":{"autoplay":true,"muted":true,"styles":{"--dm-accent-color":"#ff6600"}}}` |
 
-A one-cell video row is also supported. The JSON is ordinary text so EW/DA
-can save it without custom attributes. Missing settings use defaults; invalid
-JSON or unsupported settings fail explicitly. Never put credentials in the
-URL or configuration. Only Adobe `delivery-*.adobeaemcloud.com` URLs under
-`/adobe/assets/urn:aaid:aem:.../play` are supported. The only allowed query
-parameter is `viewerPreset=<name>`. It identifies the original selection, but
-does not override the saved Viewer Config or trigger a live preset lookup.
-Image custom-origin/base-path overrides do not enable custom video hosts.
+A one-cell video row is also supported. JSON is ordinary text so EW/DA can save
+it without custom attributes. Missing Viewer Config uses block defaults.
+Invalid JSON or unsupported settings fail explicitly. Never include credentials.
+Only HTTPS Adobe `delivery-*.adobeaemcloud.com` URLs ending in
+`/adobe/assets/urn:aaid:aem:<asset-id>/play` are supported. Custom image delivery
+hosts do not enable custom video hosts.
 
-### Viewer presets
+## One configuration format
 
-Select a preset in the video's Dynamic Media tab in CCA. It initializes the
-editable playback, layout, and transition settings. **Select** saves both
-`/play?viewerPreset=<name>` and Viewer Config atomically. For example:
+Viewer Config always contains `preset` (a name or `null`) and `overrides`:
 
 ```json
-{
-  "autoplay": false,
-  "controls": true,
-  "loop": false,
-  "muted": false,
-  "responsive": true,
-  "fill": true,
-  "fluid": false,
-  "mode": "smartcrop",
-  "transition": "fade,1,2",
-  "captions": [],
-  "captionsLang": "",
-  "styles": { "--dm-accent-color": "#ff6600" }
-}
+{"preset":null,"overrides":{}}
 ```
 
-Viewer Config has the same keys as Base rendition. It does not contain
-`viewerPreset`, its name, settings, or modifiers. Preset-only options that have
-no CCA control, including theme CSS, theme scope, playback rates, bitrates,
-playback format, and letterboxing, are not retained or applied to new saves.
-Appearance uses the viewer defaults and any explicit CCA `styles` overrides.
-Preset booleans are converted from `0`/`1` or `true`/`false`; `mode` values are
-normalized to lowercase. Unsupported or malformed preset options still fail
-explicitly during selection.
+```json
+{"preset":"Video-theme","overrides":{"autoplay":true,"styles":{"--dm-accent-color":"#ff6600"}}}
+```
 
-The block passes the saved editable settings directly to the embed API; it
-never fetches a new version of the named preset. Behavior controls and Viewer
-Config therefore represent a single set of current values, not separate
-top-level values and original modifiers. Selecting a different preset replaces
-the draft; reopening a block restores saved edits without reapplying preset
-defaults. Base rendition uses the same editable settings and defaults.
+The rule is **baseline + explicit overrides**. Base uses block defaults.
+A named preset uses current native viewer/preset settings. CCA imports playback,
+transition, and supported appearance values from that preset but saves only
+edits, not a frozen baseline or a preset snapshot. Bare `{}` and the earlier
+flat settings/snapshot formats are not supported.
 
-Older blocks containing a `viewerPreset` snapshot continue to render with their
-saved preset-only options until explicitly saved again in CCA. Reopening them
-uses their current top-level edits; **Update video** removes the entire snapshot
-and saves only editable settings. Their named Video link is preserved.
+An untouched named preset saves `{"preset":"Video-theme","overrides":{}}`.
+The block passes `config: "Video-theme"` to the native viewer, plus only explicit
+parameter overrides and required asset sources/solution metadata. The viewer
+loads its current theme, playback rates, bitrates, and other preset-only options.
+Unmodified values keep following backend updates. Base instead resolves its
+overrides against block defaults before preparing the same embed call.
 
-For these legacy blocks, preset `style` must be a CSS asset under
-`/adobe/assets/urn:aaid:aem:.../original/as/...css` on the same delivery origin
-as the video, without credentials, query parameters, or a fragment.
-The block owns the stylesheet link and waits for it before initializing the
-viewer. A failed stylesheet shows a load error instead of rendering unthemed.
-The theme scope is passed to the viewer and CCA's `styles` override it per
-instance. Saving the block again discards that preset CSS reference. No localhost
-dependency is saved for published playback.
+CCA writes `/play?viewerPreset=<name>` alongside a named configuration; the URL
+and JSON reference must agree. Base removes the query. No preview-backend URL,
+credentials, stylesheet content, or preset settings snapshot is saved.
 
-### Playback and appearance
+Reopening fetches current preset settings and CSS from the video's delivery
+origin, then overlays saved edits. The CSS asset must be under
+`/adobe/assets/urn:aaid:aem:.../original/as/...css` on that same origin, without
+credentials, query, or fragment. CCA parses an unattached stylesheet and reads
+only supported variables from the matching `.<themescopeid> .video-js` rule.
+It does not inject preset CSS into the authoring panel.
 
-**Smart crop** in **Behavior → Playback and layout** is on by default and saves
-`"mode":"smartcrop"` in Viewer Config. Turning it off saves `"mode":""`, which
-disables smart crop and remains off when the block is reopened. Missing `mode`
-uses the default-on behavior. The saved mode is passed directly to the video
-viewer, independently of other blocks and without changing the saved `/play` URL.
+Loading is anonymous, rejects redirects, and has a 15-second deadline and
+256 KiB limit per response. Confirmation stays disabled while loading or after
+a failure. Retry reloads the baseline. Switching blocks, presets, or to Base
+discards stale requests; repeated callbacks for the same selection preserve edits.
 
-In Smart Crop mode, the frame follows the block's available width: square below
-600px, 4:3 from 600px, and 16:9 from 900px. Its height follows that aspect ratio,
-and the viewer chooses the available video crop for the frame. Changes to a
-parent's layout also refresh the crop without requiring a browser-window resize.
-The frame controls the inner player's dimensions in this mode, including when
-`fluid` is enabled. No additional click-through is needed.
-Smart Crop mode omits the `posterimage` parameter; disabling it restores the
-asset thumbnail poster.
+Changing a value back to the loaded baseline removes its override. Existing
+explicit overrides remain explicit when a backend update happens to match them.
+**Reset to preset** removes all overrides; Base offers **Reset to block defaults**.
+Clearing a color or resetting a slider releases only that appearance override.
 
-Playback settings are booleans. `responsive` adapts controls, `fill` fills the player container, and `fluid`
-lets the viewer adapt its height. With Smart Crop off, the inline player container remains 16:9.
-Browsers may block autoplay, especially when unmuted.
+## Playback and layout
 
-**Viewer appearance** saves optional CSS-variable overrides in `styles`:
+Base defaults: autoplay off, controls on, loop off, muted off, responsive on,
+fill on, fluid off, Smart Crop on, transition `fade,2,0.5`, and no captions or
+appearance overrides. A named preset without a crop mode uses native Smart Crop
+off; it does not inherit Base's default-on mode.
+
+`overrides` supports boolean `autoplay`, `controls`, `loop`, `muted`, `responsive`,
+`fill`, and `fluid`; `mode` is `"smartcrop"` or `""` (off). Browsers may block
+autoplay, especially when unmuted.
+
+In Smart Crop mode, the frame follows block width: square below 600px, 4:3 from
+600px, and 16:9 from 900px. The viewer chooses the crop for that frame. Parent-only
+resizes refresh cropping; fluid viewer styles still fill the frame. Otherwise,
+the inline frame is 16:9. The mode comes from the current preset plus overrides,
+not a saved copy of the preset.
+
+Smart Crop never receives a `posterimage` parameter. Base or an explicit mode-off
+override supplies the asset thumbnail; when the mode is inherited from a named
+preset, poster handling stays with the native viewer.
+
+The hosted viewer currently fails during initialization with controls off.
+The block reads the current effective visibility, temporarily initializes controls
+on only when needed, then calls the player's `controls(false)` API. This runtime
+workaround is not saved as an override and does not freeze preset visibility.
+
+`transition` uses `effect,delay,duration`, in seconds. Effects are `fade`, `slide`,
+`cut`, and `none`; delay `-1` keeps controls visible.
+
+Each `captions` track contains `src` (public HTTPS WebVTT URL), `label`, `language`
+(for example `en-US`), `kind` (`captions` or `subtitles`), and `default` (boolean).
+At most one track can be default. `captionsLang` maps to the viewer's `language`
+parameter. Caption URLs must permit cross-origin browser access. Captions are
+passed as arrays through the JavaScript API, not URL-encoded JSON.
+
+## Appearance
+
+Only explicit variable overrides are saved in `overrides.styles`:
 
 | Variable | Controls |
 | --- | --- |
@@ -115,52 +119,29 @@ Browsers may block autoplay, especially when unmuted.
 | `--dm-big-play-border-radius` | Play-button corner radius |
 | `--dm-big-play-aspect-ratio` | Play-button width/height ratio |
 
-Colors accept hex, named colors, `rgb()`/`rgba()`, or `hsl()`/`hsla()`.
-Sizes accept positive `px`, `em`, `rem`, or `%` values; the corner radius also
-accepts zero. Ratios use positive numbers, for example `16/9`.
-Blank fields omit the override and retain the viewer's own defaults.
-Overrides use a block-owned stylesheet targeting `.video-js` beneath a unique
-class on that video's container, not other blocks. Appearance applies as soon as
-the viewer creates its elements, without waiting for initialization or modifying
-the viewer's inline styles. The stylesheet stays outside the container because
-the viewer clears the container during setup, and is removed with the block.
-Arbitrary CSS, URLs, and custom property names are not accepted.
-The retired top-level `isLetterBoxed` setting is ignored when reading older blocks
-and removed on the next CCA save. A legacy preset's `isletterboxed` modifier
-continues to apply only until its snapshot is removed on save.
+Colors accept hex, named colors, `rgb()`/`rgba()`, or `hsl()`/`hsla()`. Sizes accept
+positive `px`, `em`, `rem`, or `%`; radius also accepts zero. Ratios contain positive
+numbers, for example `16/9`. Arbitrary CSS, URLs, and variable names are rejected.
 
-`transition` uses `effect,delay,duration`, with times in seconds. Effects are
-`fade`, `slide`, `cut`, and `none`. A delay of `-1` keeps controls visible.
+Overrides use a block-owned stylesheet under a unique container class so players
+do not affect one another. Named-preset overrides use `!important` to take
+precedence over preset declarations. The stylesheet stays outside the container
+because the viewer clears it during setup, and is removed with the block.
 
-Each caption track contains `src` (public HTTPS WebVTT URL), `label`,
-`language` (for example `en-US`), `kind` (`captions` or `subtitles`), and
-`default` (boolean). At most one track can be the default. `captionsLang`
-optionally chooses the initial language. The caption host must permit the
-browser's cross-origin requests. No credentials accompany authored tracks.
+## Runtime
 
-The block uses the viewer's direct embed API, not an iframe. It loads
-`DMVideoViewer.js` from the saved `/play` URL's delivery origin and calls
-`new dmviewers.VideoViewer({ containerId, params }).init()` in a uniquely named
-container inside the block. The loader is shared by videos on the same delivery
-host. Players initialize when attached to the document, including blocks decorated
-off-DOM by EW Layout before replacement. Removing a block disposes its initialized player.
-The hosted viewer currently fails during initialization with `controls: false`.
-The block initializes controls first, then applies the saved disabled state through
-the initialized player's `controls(false)` API. The saved JSON is unchanged.
+The block uses the direct embed API, not an iframe or the HTML returned by `/play`.
+It loads `DMVideoViewer.js` from the asset's delivery origin and calls
+`new dmviewers.VideoViewer({ containerId, params }).init()`. Loaders are shared
+per delivery host. Players initialize on document attachment, including EW's
+off-DOM replacements. Removal disposes the player and its resize observer.
 
-The `/play` asset path supplies `/manifest.mpd`, `/manifest.m3u8`, and
-`/as/thumbnail.jpeg?preferwebp=true` (poster only when Smart Crop is off).
-The saved JSON supplies viewer parameters.
-No asset IDs, delivery hosts, or presets are hardcoded. The block does not fetch
-or execute the HTML returned by `/play`. The saved link remains `/play`
-(with `?viewerPreset=<name>` when a preset is selected);
-configuration stays in its own JSON row. Captions are
-passed as an array, not URL-encoded JSON: the supplied viewer implementation
-only accepts caption arrays through its JavaScript configuration, despite the
-URL-parameter documentation. `captionsLang` maps to the implementation's
-`language` parameter.
+The asset path supplies `/manifest.mpd`, `/manifest.m3u8`, and, when explicitly
+needed, `/as/thumbnail.jpeg?preferwebp=true`. Named presets are read from
+`/adobe/assets/viewerPresets/<name>` to resolve layout/controls, while the native
+viewer manages preset playback and CSS. No delivery hosts or preset names are
+hardcoded. No selector SDK or CCA UI loads on published pages.
 
-No CA selector SDK or CCA authoring UI loads on published pages. The Adobe viewer loader,
-its bundles, the asset, and caption URLs must be accessible to visitors.
-Loading/initialization failures show a message; normal playback failures are
-handled by the Adobe viewer. Wait for EW autosave, then preview and publish.
+Delivery assets, preset APIs/styles, viewer bundles, and captions must be
+accessible to visitors. Initialization failures show a message; normal playback
+errors are handled by the viewer. Wait for EW autosave, then preview and publish.

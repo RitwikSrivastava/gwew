@@ -10,6 +10,7 @@ export const videoDefaults = {
   responsive: true,
   fill: true,
   fluid: false,
+  mode: 'smartcrop',
   transition: 'fade,2,0.5',
   captions: [],
   captionsLang: '',
@@ -99,6 +100,9 @@ export function validateVideoConfig(value = {}) {
       throw new Error(`${key} must be true or false.`);
     }
   });
+  if (!['smartcrop', ''].includes(config.mode)) {
+    throw new Error('Video mode must be smartcrop or an empty string to disable smart crop.');
+  }
   if (typeof config.transition !== 'string'
     || !/^(fade|slide|cut|none),-?\d+(?:\.\d+)?,\d+(?:\.\d+)?$/.test(config.transition)) {
     throw new Error('Transition must be effect,delay,duration (for example fade,2,0.5).');

@@ -68,6 +68,7 @@ export function viewerPresetOptions(preset) {
       return [name, value];
     }
     if (name === 'transition') return [name, value.replace(/^\[|\]$/g, '')];
+    if (name === 'mode') return [name, value.toLowerCase()];
     if (name === 'style') return ['customcss', value];
     throw new Error(`Unsupported video viewer preset option: ${key}. Choose another preset.`);
   }));

@@ -14,7 +14,7 @@ Selecting a different asset starts with defaults unless a viewer preset is selec
 | DM Video | |
 | --- | --- |
 | Video | A link to `https://delivery-p123-e456.adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play` |
-| Viewer Config | `{"autoplay":false,"controls":true,"loop":false,"muted":false,"responsive":true,"fill":true,"fluid":false,"transition":"fade,2,0.5","captions":[],"captionsLang":"","styles":{"--dm-accent-color":"#ff6600","--dm-control-bar-scale":"1.2em"}}` |
+| Viewer Config | `{"autoplay":false,"controls":true,"loop":false,"muted":false,"responsive":true,"fill":true,"fluid":false,"mode":"smartcrop","transition":"fade,2,0.5","captions":[],"captionsLang":"","styles":{"--dm-accent-color":"#ff6600","--dm-control-bar-scale":"1.2em"}}` |
 
 A one-cell video row is also supported. The JSON is ordinary text so EW/DA
 can save it without custom attributes. Missing settings use defaults; invalid
@@ -34,6 +34,7 @@ and transition settings, which remain editable. **Select** saves both
 {
   "autoplay": false,
   "controls": true,
+  "mode": "smartcrop",
   "transition": "fade,1,2",
   "styles": { "--dm-accent-color": "#ff6600" },
   "viewerPreset": {
@@ -61,14 +62,16 @@ Preset booleans accept `0`/`1` and `true`/`false`; playback rates are positive
 numbers. Supported additional modifiers are `initialbitrate`,
 `progressivebitrate`, `playback`/`playbacktype`, `isletterboxed`, and
 `themescopeid`. The editable playback/layout booleans and transition are also
-supported. Unknown modifiers produce an explicit error rather than being
+supported, as is `mode` (`smartcrop` or an empty string). Preset mode values are
+normalized to lowercase. Unknown modifiers produce an explicit error rather than being
 silently discarded or forwarded as arbitrary viewer parameters.
 
 The block passes saved settings directly to the embed API; it never fetches a
 new version of the named preset. Selecting a different preset replaces the draft;
 reopening a block restores the saved settings and overrides. The named link on
 its own refers to the published preset, while this block's rendering uses its
-saved JSON. Blocks without a preset keep their existing behavior.
+saved JSON. Blocks without a preset use the same editable playback and smart-crop
+settings without a preset snapshot.
 
 Preset `style` (either a modifier or `settings.style`) must be a CSS asset under
 `/adobe/assets/urn:aaid:aem:.../original/as/...css` on the same delivery origin
@@ -81,6 +84,12 @@ appearance-control values. The referenced CSS and video must remain accessible.
 No localhost dependency is saved for published playback.
 
 ### Playback and appearance
+
+**Smart crop** in **Behavior → Playback and layout** is on by default and saves
+`"mode":"smartcrop"` in Viewer Config. Turning it off saves `"mode":""`, which
+disables smart crop and remains off when the block is reopened. Missing `mode`
+uses the default-on behavior. The saved mode is passed directly to the video
+viewer, independently of other blocks and without changing the saved `/play` URL.
 
 Playback settings are booleans. `responsive` adapts controls, `fill` fills the player container, and `fluid`
 lets the viewer adapt its height. The inline player container is 16:9.

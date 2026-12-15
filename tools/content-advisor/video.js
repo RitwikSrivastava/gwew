@@ -344,6 +344,7 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
   legend.textContent = 'Playback and layout';
   options.append(legend);
   panels.behavior.append(options);
+  const smartCrop = field(options, 'mode', 'Smart crop', 'checkbox', videoDefaults.mode === 'smartcrop');
   const labels = {
     autoplay: 'Autoplay',
     controls: 'Show controls',
@@ -430,6 +431,7 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
         : '';
       tabs.selected = 'appearance';
       Object.keys(labels).forEach((key) => { control(key).checked = config[key]; });
+      smartCrop.checked = config.mode === 'smartcrop';
       styleInputs.forEach((input) => { input.value = config.styles[input.name] || ''; });
       stylePreviews.forEach((sync) => sync());
       const [effect, hideDelay, animationDuration] = config.transition.split(',');
@@ -453,6 +455,7 @@ export default function mountVideoConfigurator(root, { onClose = () => {} } = {}
       const config = Object.fromEntries(Object.keys(labels).map(
         (key) => [key, control(key).checked],
       ));
+      config.mode = smartCrop.checked ? 'smartcrop' : '';
       if (viewerPreset) config.viewerPreset = viewerPreset;
       config.transition = `${control('effect').value},${delay.value},${duration.value}`;
       config.styles = Object.fromEntries(styleInputs.filter((input) => input.value.trim()).map(

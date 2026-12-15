@@ -805,6 +805,7 @@ try {
     resolvedPreset.href === `${resolvedVideo.href}?viewerPreset=Video-theme`
     && presetConfig.autoplay && !presetConfig.controls && presetConfig.muted && presetConfig.loop
     && presetConfig.transition === 'fade,1,2'
+    && presetConfig.mode === 'smartcrop'
     && JSON.stringify(presetConfig.viewerPreset.settings) === JSON.stringify(presetSettings),
     'Viewer presets produce the named /play URL and lossless settings with typed, editable defaults',
   );
@@ -813,6 +814,7 @@ try {
   });
   assert(
     !presetParams.autoplay && !presetParams.controls
+    && presetParams.mode === 'smartcrop'
     && presetParams.playbackrates.join(',') === '0.5,1,1.5'
     && presetParams.initialbitrate === 500 && presetParams.progressivebitrate === 0
     && presetParams.playback.type === 'auto' && presetParams.isletterboxed
@@ -837,6 +839,10 @@ try {
   await rejects(() => invalidPreset({ modifiers: [{ key: 'autoplay', value: 'not-a-boolean' }] }), 'Preset booleans are validated before saving');
   await rejects(() => invalidPreset({ modifiers: [{ key: 'playbackrates', value: '1,0,-1' }] }), 'Invalid playback rates fail explicitly');
   await rejects(() => invalidPreset({ modifiers: [{ key: 'initialbitrate', value: '-1' }] }), 'Invalid bitrates fail explicitly');
+  await rejects(() => invalidPreset({ modifiers: [{ key: 'mode', value: 'unsupported' }] }), 'Unsupported preset crop modes fail explicitly');
+  assert(videoConfigFromPreset({
+    name: 'Smart-crop', settings: { modifiers: [{ key: 'mode', value: 'smartCrop' }] },
+  }).mode === 'smartcrop', 'Preset smart-crop modes normalize to the saved lowercase viewer parameter');
   await rejects(() => invalidPreset({ modifiers: [{ key: 'unknown-option', value: '1' }] }), 'Unsupported preset options are reported instead of discarded');
   await rejects(() => invalidPreset({ modifiers: [{ key: 'themescopeid', value: 'class another' }] }), 'Theme class injection is rejected');
   await Promise.all([
@@ -911,6 +917,9 @@ try {
     { '--dm-big-play-aspect-ratio': '16/0' },
   ].map((styles) => rejects(() => validateVideoConfig({ styles }), 'Invalid CSS names, values, and declarations are rejected')));
   await rejects(() => validateVideoConfig({ controls: 'false' }), 'String booleans are rejected');
+  await Promise.all([true, null, 'unsupported'].map(
+    (mode) => rejects(() => validateVideoConfig({ mode }), 'Smart-crop mode rejects invalid types and values'),
+  ));
   await rejects(() => validateVideoConfig({ transition: 'slide,-2,0.3' }), 'Invalid transition delays are rejected');
   await rejects(() => validateVideoConfig({ customcss: 'https://example.com/style.css' }), 'Unconfigured viewer options cannot bypass the UI');
   await rejects(() => validateVideoConfig({
@@ -977,7 +986,7 @@ try {
   try {
     const firstVideoBlock = fixture.firstElementChild;
     const secondVideoBlock = new DOMParser().parseFromString(videoBlockHtml(videoHref, alt, {
-      ...viewerConfig, controls: true, styles: { '--dm-accent-color': '#00ff00' },
+      ...viewerConfig, controls: true, mode: '', styles: { '--dm-accent-color': '#00ff00' },
     }), 'text/html').body.firstElementChild;
     fixture.append(secondVideoBlock);
     await Promise.all([decorateVideo(firstVideoBlock), decorateVideo(secondVideoBlock)]);
@@ -1003,8 +1012,9 @@ try {
     assert(
       !containers[0].querySelector('video').controls
       && containers[1].querySelector('video').controls
+      && embeds[0].params.mode === 'smartcrop' && embeds[1].params.mode === ''
       && !JSON.parse(containers[0].dataset.viewerConfig).controls,
-      'Controls initialize before the hosted viewer accesses them, then the saved visibility applies independently to each player',
+      'Controls initialize before saved visibility applies, and each player receives its own saved smart-crop mode',
     );
     assert(
       getComputedStyle(containers[0].querySelector('.video-js')).getPropertyValue('--dm-accent-color').trim() === '#ff6600'
@@ -1139,7 +1149,8 @@ try {
   });
   videoSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
   videoPanel.handleAssetSelection([videoAsset]);
-  assert(!fixture.querySelector('#video-configurator').hidden && !videoInsertion, 'Choosing a video reveals its configurator without inserting');
+  assert(!fixture.querySelector('#video-configurator').hidden && !videoInsertion
+    && fixture.querySelector('[name="mode"]').checked, 'Choosing a video reveals its configurator with smart crop on by default without inserting');
   fixture.querySelector('[name="loop"]').checked = true;
   fixture.querySelector('#video-configurator .configurator-close').click();
   assert(
@@ -1276,6 +1287,10 @@ try {
   await viewerTabs.updateComplete;
   await videoPanel.handleSelection([videoAsset]);
   const insertedVideo = new DOMParser().parseFromString(videoInsertion, 'text/html').querySelector('.dm-video');
+  assert(
+    JSON.parse(insertedVideo.lastElementChild.lastElementChild.textContent).mode === 'smartcrop',
+    'Default-on smart crop is explicitly saved as mode=smartcrop in the authored block JSON',
+  );
   assert(!videoOptions && readVideoConfig(insertedVideo).autoplay
     && readVideoConfig(insertedVideo).styles['--dm-accent-color'] === 'rgba(255, 0, 0, 0.25)'
     && readVideoConfig(insertedVideo).styles['--dm-big-play-border-radius'] === '1.5em'
@@ -1512,6 +1527,7 @@ try {
   presetPanel.handleAssetSelection([presetAsset]);
   assert(
     presetInsertions.length === 0
+    && fixture.querySelector('[name="mode"]').checked
     && fixture.querySelector('[name="autoplay"]').checked
     && !fixture.querySelector('[name="controls"]').checked
     && fixture.querySelector('[name="delay"]').value === 1
@@ -1532,11 +1548,15 @@ try {
     'Reselecting a preset after closing discards the cancelled draft and restores preset settings',
   );
   fixture.querySelector('[name="autoplay"]').checked = false;
+  const smartCropSwitch = fixture.querySelector('[name="mode"]');
+  await smartCropSwitch.updateComplete;
+  smartCropSwitch.shadowRoot.querySelector('input').click();
   presetPanel.handleAssetSelection([presetAsset]);
   assert(
     !fixture.querySelector('[name="autoplay"]').checked,
     'Repeated callbacks for the same video and preset preserve draft edits',
   );
+  assert(!smartCropSwitch.checked, 'The smart-crop switch can be turned off and repeated preset callbacks preserve its draft');
   const anotherPreset = {
     ...presetAsset,
     selectedMedia: [{ ...presetMedia, viewerPreset: 'Other-theme', settings: { modifiers: [{ key: 'muted', value: '1' }] } }],
@@ -1549,15 +1569,18 @@ try {
     && fixture.querySelector('[name="delay"]').value === 2,
     'A different preset on the same video resets to the new preset rather than keeping stale settings',
   );
+  assert(smartCropSwitch.checked, 'Choosing a different preset restores the default-on smart-crop setting');
   presetPanel.handleAssetSelection([videoAsset]);
   await presetPanel.handleSelection([videoAsset]);
   const baseVideo = new DOMParser().parseFromString(presetInsertions.pop().html, 'text/html').querySelector('.dm-video');
   assert(
-    !readVideoConfig(baseVideo).viewerPreset && baseVideo.querySelector('a').href === resolvedVideo.href,
+    !readVideoConfig(baseVideo).viewerPreset && readVideoConfig(baseVideo).mode === 'smartcrop'
+    && baseVideo.querySelector('a').href === resolvedVideo.href,
     'Choosing the base video clears preset metadata, URL reference, and settings',
   );
   presetPanel.handleAssetSelection([presetAsset]);
   fixture.querySelector('[name="autoplay"]').checked = false;
+  smartCropSwitch.checked = false;
   fixture.querySelector('[name="--dm-accent-color"]').value = '#123456';
   fixture.querySelector('#select').click();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -1566,6 +1589,8 @@ try {
   assert(
     savedPreset.querySelector('a').href === resolvedPreset.href
     && !readVideoConfig(savedPreset).autoplay
+    && readVideoConfig(savedPreset).mode === ''
+    && videoViewerParams(savedPreset.querySelector('a').href, readVideoConfig(savedPreset)).mode === ''
     && readVideoConfig(savedPreset).styles['--dm-accent-color'] === '#123456'
     && JSON.stringify(readVideoConfig(savedPreset).viewerPreset.settings)
       === JSON.stringify(presetSettings),
@@ -1578,6 +1603,7 @@ try {
   });
   assert(
     !fixture.querySelector('[name="autoplay"]').checked
+    && !fixture.querySelector('[name="mode"]').checked
     && fixture.querySelector('[data-video-preset]').textContent.includes('Video-theme'),
     'Reopening a saved preset block restores its name, snapshot, and local edits',
   );
@@ -1588,6 +1614,7 @@ try {
     presetInsertions[1].options.replace
     && updatedPreset.querySelector('a').href === resolvedPreset.href
     && !readVideoConfig(updatedPreset).muted
+    && readVideoConfig(updatedPreset).mode === ''
     && readVideoConfig(updatedPreset).viewerPreset.settings.modifiers.length
       === presetSettings.modifiers.length,
     'Updating a preset block retains its URL and all preset-only settings with guarded replacement',
@@ -1793,7 +1820,7 @@ try {
   ]);
   assert(props.featureSet.includes('advisor') && props.featureSet.includes('dynamic-media'), 'Advisor and DM enabled');
   assert(
-    props.version === 'PR-2345-e2d1640795f9508abf4a348c567f2f4cc1d0a464',
+    props.version === 'PR-2345-f0cf219009e1f6f5fab8ba132b5317353049c7df',
     'CCA pins the selector build containing video viewer presets',
   );
   assert(props.selectionType === 'single' && props.hideRepositorySwitcher, 'Controlled single selection');

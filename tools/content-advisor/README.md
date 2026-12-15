@@ -4,7 +4,7 @@ This EW library plugin wraps Adobe's hosted Content Advisor / Asset Selector.
 Unlike EW's current asset insertion resolver, it consumes the confirmed
 `selectedMedia` rendition instead of discarding it when constructing the URL.
 The hosted selector iframe is pinned to preview build
-`PR-2345-e2d1640795f9508abf4a348c567f2f4cc1d0a464` through the SDK's `version`
+`PR-2345-f0cf219009e1f6f5fab8ba132b5317353049c7df` through the SDK's `version`
 option in `entry.js`. The SDK adds `CQ-assets-selectors_version` to the iframe URL;
 the production loader script URL remains unchanged.
 It replaces the earlier Image crops prototype; it does not create asset-level crops,
@@ -241,6 +241,11 @@ Settings use two Spectrum tabs: **Appearance** contains colors and sizing;
 **Behavior** contains playback/layout, control-bar transitions, and caption tracks.
 Switching tabs preserves unsaved settings. Saving includes both tabs, and
 validation opens the tab containing an invalid setting.
+
+**Smart crop** under **Behavior → Playback and layout** is on by default.
+Saving writes `"mode":"smartcrop"` into the block's Viewer Config; turning the
+switch off writes `"mode":""`. Reopening restores the saved switch state,
+including an explicit off state. The original viewer preset snapshot is unchanged.
 
 The wrapper saves a **DM Video** block with the asset's
 `https://delivery-p...-e....adobeaemcloud.com/adobe/assets/urn:aaid:aem:<asset-id>/play`

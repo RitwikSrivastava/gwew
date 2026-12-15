@@ -254,7 +254,12 @@ updated with guarded replacement; otherwise a new block is sent to the cursor.
 Do not select a DM Image as a video destination. Both asset types require
 delivery approval on author-tier repositories.
 
-For a video, open **Dynamic Media** and choose a viewer preset. CCA fills in
+For a video, open **Dynamic Media** and choose **Base rendition** or one of the
+viewer presets listed below it. Base inserts the normal `/play` URL without a
+viewer preset; switching from a preset back to Base clears its saved snapshot
+and resets playback settings to the defaults. An explicit base selection must
+be unmodified; unsupported modifiers or conflicting preset settings fail visibly.
+Choosing a viewer preset fills in
 the preset's playback and transition settings without inserting anything.
 You can change those settings and add appearance overrides before clicking
 **Select**. Choosing another preset on the same video replaces the draft with

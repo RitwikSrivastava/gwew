@@ -5,6 +5,34 @@
   background: #000;
 }
 
+.dm-video[data-mode="smartcrop"] {
+  container-name: dm-video;
+  container-type: inline-size;
+}
+
+.dm-video[data-mode="smartcrop"] .dm-video-player {
+  aspect-ratio: 1;
+}
+
+.dm-video[data-mode="smartcrop"] .video-js:not(.vjs-fullscreen) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding-top: 0;
+}
+
+@container dm-video (min-width: 600px) {
+  .dm-video[data-mode="smartcrop"] .dm-video-player {
+    aspect-ratio: 4 / 3;
+  }
+}
+
+@container dm-video (min-width: 900px) {
+  .dm-video[data-mode="smartcrop"] .dm-video-player {
+    aspect-ratio: 16 / 9;
+  }
+}
+
 .dm-video [role="alert"] {
   padding: 16px;
   color: #fff;

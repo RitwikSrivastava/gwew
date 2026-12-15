@@ -149,7 +149,7 @@ export function videoViewerParams(href, value) {
   const config = validateVideoConfig(value);
   const reference = url.searchParams.get('viewerPreset');
   if (reference && config.viewerPreset && reference !== config.viewerPreset.name) {
-    throw new Error('The video URL preset must match its saved Viewer Config settings.');
+    throw new Error('The video link and saved Viewer Config select different presets. Reselect the preset in CCA.');
   }
   const presetOptions = config.viewerPreset ? viewerPresetOptions(config.viewerPreset) : {};
   if (Object.hasOwn(presetOptions, 'customcss')) {

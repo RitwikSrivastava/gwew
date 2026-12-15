@@ -86,8 +86,15 @@ disables smart crop and remains off when the block is reopened. Missing `mode`
 uses the default-on behavior. The saved mode is passed directly to the video
 viewer, independently of other blocks and without changing the saved `/play` URL.
 
+In Smart Crop mode, the frame follows the block's available width: square below
+600px, 4:3 from 600px, and 16:9 from 900px. Its height follows that aspect ratio,
+and the viewer chooses the available video crop for the frame. Changes to a
+parent's layout also refresh the crop without requiring a browser-window resize.
+The frame controls the inner player's dimensions in this mode, including when
+`fluid` is enabled. No additional click-through is needed.
+
 Playback settings are booleans. `responsive` adapts controls, `fill` fills the player container, and `fluid`
-lets the viewer adapt its height. The inline player container is 16:9.
+lets the viewer adapt its height. With Smart Crop off, the inline player container remains 16:9.
 Browsers may block autoplay, especially when unmuted.
 
 **Viewer appearance** saves optional CSS-variable overrides in `styles`:

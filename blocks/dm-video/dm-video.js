@@ -63,6 +63,7 @@ export default async function decorate(block) {
   const title = link.title?.trim();
   container.setAttribute('aria-label', title && title !== link.href ? title : 'Video player');
   container.dataset.viewerConfig = JSON.stringify(config);
+  block.dataset.mode = config.mode;
   container.initialize = async () => {
     try {
       const [Viewer] = await Promise.all([loadViewer(url), presetStyleReady]);
@@ -77,9 +78,15 @@ export default async function decorate(block) {
         return;
       }
       if (!config.controls) player.player.controls(false);
+      // The viewer's Smart Crop manager otherwise reacts only to window resizes.
+      const resizeObserver = config.mode === 'smartcrop' ? new ResizeObserver(() => {
+        if (container.isConnected) player.smartCropManager?.handleResize?.();
+      }) : undefined;
+      resizeObserver?.observe(container);
       const observer = new MutationObserver(() => {
         if (!container.isConnected) {
           observer.disconnect();
+          resizeObserver?.disconnect();
           player?.dispose?.();
         }
       });

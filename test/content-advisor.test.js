@@ -909,6 +909,31 @@ try {
     videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, {}).controls,
     'A named URL accepts editable-only settings without fetching or requiring a preset snapshot',
   );
+  const urlOnlyConfig = {
+    autoplay: true,
+    controls: true,
+    loop: true,
+    muted: true,
+    responsive: true,
+    fill: true,
+    fluid: false,
+    mode: 'smartcrop',
+    transition: 'fade,1,2',
+    captions: [],
+    captionsLang: '',
+    styles: {},
+  };
+  const urlOnlyParams = videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, urlOnlyConfig);
+  assert(
+    !('config' in urlOnlyParams) && urlOnlyParams.autoplay && urlOnlyParams.muted
+    && urlOnlyParams.mode === 'smartcrop' && urlOnlyParams.transition === 'fade,1,2'
+    && !urlOnlyParams.sources.DASH.includes('?') && !urlOnlyParams.sources.HLS.includes('?'),
+    'A URL-only preset preserves explicit viewer settings without fetching the original preset',
+  );
+  assert(
+    !('config' in videoViewerParams(`${videoHref}?viewerPreset=Video-theme`, {})),
+    'A URL-only preset also supports missing Viewer Config',
+  );
   await rejects(() => videoViewerParams(`${videoHref}?viewerPreset=Video-theme&viewerPreset=Other`, presetConfig), 'Duplicate preset query parameters are rejected');
   await rejects(() => videoViewerParams(`${videoHref}?viewerPreset=Video-theme&autoplay=true`, presetConfig), 'Other video query parameters remain forbidden');
   passed.push('Video preset initialization, editable-only settings, legacy playback compatibility, and invalid payloads');
@@ -994,6 +1019,7 @@ try {
   let pauseInit = false;
   let finishInit;
   let disposedPlayers = 0;
+  const cropResizes = [];
   class MockVideoViewer {
     constructor(options) {
       this.options = options;
@@ -1016,6 +1042,9 @@ try {
       if (pauseInit) await new Promise((resolve) => { finishInit = resolve; });
       return {
         player: { controls(value) { video.controls = value; } },
+        smartCropManager: {
+          handleResize() { cropResizes.push(container.id); },
+        },
         dispose() { video.remove(); disposedPlayers += 1; },
       };
     }
@@ -1078,9 +1107,56 @@ try {
       getComputedStyle(laterPlayerElement).getPropertyValue('--dm-accent-color').trim() === '#ff6600',
       'Instance-scoped styles also apply to viewer elements created after initialization',
     );
+    laterPlayerElement.remove();
+    fixture.hidden = false;
+    const settleSize = async () => {
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+    };
+    const playerVideo = containers[0].querySelector('.video-js');
+    playerVideo.classList.add('vjs-fluid');
+    viewerStyles.textContent += ' .video-js.vjs-fluid { height: 0; padding-top: 56.25%; }';
+    const authoredConfig = containers[0].dataset.viewerConfig;
+    const sizes = [
+      [480, 1], [599, 1], [600, 4 / 3], [899, 4 / 3], [900, 16 / 9], [1100, 16 / 9],
+    ];
+    await sizes.reduce(async (previous, [width, ratio]) => {
+      await previous;
+      fixture.style.width = `${width}px`;
+      await settleSize();
+      const bounds = containers[0].getBoundingClientRect();
+      const normalBounds = containers[1].getBoundingClientRect();
+      assert(
+        Math.abs(bounds.width - width) < 1
+        && Math.abs(bounds.height - width / ratio) < 1,
+        `Smart Crop frame follows its container at the ${width}px breakpoint`,
+      );
+      assert(
+        Math.abs(normalBounds.height - (width * 9) / 16) < 1,
+        'Smart Crop disabled keeps the original 16:9 frame',
+      );
+      assert(
+        Math.abs(playerVideo.getBoundingClientRect().height - bounds.height) < 1
+        && getComputedStyle(playerVideo).paddingTop === '0px',
+        'Fluid viewer styling cannot leave a mismatched frame inside Smart Crop mode',
+      );
+    }, Promise.resolve());
+    assert(
+      cropResizes.filter((id) => id === containers[0].id).length >= 6
+      && !cropResizes.includes(containers[1].id)
+      && containers[0].dataset.viewerConfig === authoredConfig,
+      'Parent-only resizing refreshes the crop, stays instance-scoped, and preserves saved settings',
+    );
+    fixture.hidden = true;
+    fixture.style.removeProperty('width');
     fixture.replaceChildren();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     assert(disposedPlayers === 2, 'Removing inline players disposes viewer resources');
+    const resizesAfterRemoval = cropResizes.length;
+    await settleSize();
+    assert(cropResizes.length === resizesAfterRemoval, 'Removing players stops Smart Crop resize callbacks');
+    passed.push('Container-width Smart Crop video frames, exact breakpoints, fluid sizing, and resize cleanup');
 
     const detachedVideo = new DOMParser().parseFromString(videoHtml, 'text/html').body.firstElementChild;
     detachedVideo.remove();
@@ -1097,6 +1173,18 @@ try {
     fixture.replaceChildren();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     assert(disposedPlayers === 3, 'Removing a deferred replacement disposes its player');
+
+    fixture.innerHTML = videoBlockHtml(`${videoHref}?viewerPreset=Video-theme`, alt, urlOnlyConfig);
+    await decorateVideo(fixture.firstElementChild);
+    assert(
+      fixture.querySelector('video') && !fixture.querySelector('[role="alert"]')
+      && !('config' in embeds.at(-1).params)
+      && embeds.at(-1).params.muted && embeds.at(-1).params.mode === 'smartcrop'
+      && !JSON.parse(fixture.querySelector('.dm-video-player').dataset.viewerConfig).viewerPreset,
+      'URL-only preset authoring and rendering work without fabricating a saved snapshot',
+    );
+    fixture.replaceChildren();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
 
     const retryHtml = videoBlockHtml(videoHref.replace('delivery-example', 'delivery-retry'), alt, {});
     failedLoader = true;

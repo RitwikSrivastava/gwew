@@ -1034,7 +1034,7 @@ try {
   await rejects(() => videoViewerParams(`${videoHref}?controls=false`, {}), 'Query parameters cannot silently override JSON configuration');
   const videoHtml = baseVideoHtml(videoHref, alt, viewerConfig);
   await checkVideoLayout();
-  passed.push('Cross-browser Smart Crop percentage-height sizing, centered controls, and fullscreen isolation');
+  passed.push('Cross-browser normal/Smart Crop sizing, fluid layouts, centered controls, and fullscreen isolation');
   fixture.innerHTML = videoHtml;
   assert(readVideoSettings(fixture.firstElementChild).captions[0].label.includes('<not markup>')
     && !fixture.querySelector('not'), 'Viewer Config is ordinary escaped JSON text');

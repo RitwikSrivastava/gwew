@@ -779,6 +779,25 @@ try {
   };
   const resolvedVideo = resolveAssetSelection(videoAsset, { ...config, tierType: 'delivery' });
   assert(resolvedVideo.isVideo && !resolvedVideo.isImage && resolvedVideo.href === videoHref.replace('delivery-example', 'delivery-site'), 'Video selection uses the configured delivery host and /play, not an image URL');
+  const baseVideoMedia = { apiStyle: 'openapi', base: 'Base rendition', modifiers: [] };
+  const baseVideoAsset = { ...videoAsset, selectedMedia: [baseVideoMedia] };
+  assert(
+    resolveAssetSelection(baseVideoAsset, { ...config, tierType: 'delivery' }).href === resolvedVideo.href,
+    'An explicit base rendition inserts the normal video URL without requiring a viewer preset',
+  );
+  await Promise.all([
+    { ...baseVideoMedia, base: '' },
+    { ...baseVideoMedia, base: true },
+    { ...baseVideoMedia, apiStyle: 'scene7' },
+    { ...baseVideoMedia, viewerPreset: 'Unexpected', settings: {} },
+    { ...baseVideoMedia, settings: {} },
+    { ...baseVideoMedia, preset: 'Image-preset' },
+    { ...baseVideoMedia, smartcrop: 'Image-crop' },
+    { ...baseVideoMedia, modifiers: ['autoplay=true'] },
+    { ...baseVideoMedia, modifiers: '' },
+  ].map((media) => rejects(() => resolveAssetSelection({
+    ...videoAsset, selectedMedia: [media],
+  }, { ...config, tierType: 'delivery' }), 'Malformed or modified base renditions cannot silently discard settings')));
   const presetStyle = '/adobe/assets/urn:aaid:aem:theme-test/original/as/Video-theme.1234.css';
   const presetSettings = {
     description: 'Video theme',
@@ -1549,13 +1568,20 @@ try {
     && fixture.querySelector('[name="delay"]').value === 2,
     'A different preset on the same video resets to the new preset rather than keeping stale settings',
   );
-  presetPanel.handleAssetSelection([videoAsset]);
-  await presetPanel.handleSelection([videoAsset]);
-  const baseVideo = new DOMParser().parseFromString(presetInsertions.pop().html, 'text/html').querySelector('.dm-video');
-  assert(
-    !readVideoConfig(baseVideo).viewerPreset && baseVideo.querySelector('a').href === resolvedVideo.href,
-    'Choosing the base video clears preset metadata, URL reference, and settings',
-  );
+  const confirmBaseVideo = async (baseAsset) => {
+    presetPanel.handleAssetSelection([anotherPreset]);
+    presetPanel.handleAssetSelection([baseAsset]);
+    await presetPanel.handleSelection([baseAsset]);
+    const baseVideo = new DOMParser().parseFromString(presetInsertions.pop().html, 'text/html').querySelector('.dm-video');
+    const baseConfig = readVideoConfig(baseVideo);
+    assert(
+      !baseConfig.viewerPreset && !baseConfig.muted && baseConfig.controls
+      && baseVideo.querySelector('a').href === resolvedVideo.href,
+      'Choosing the implicit or explicit base video clears preset metadata, URL reference, and settings',
+    );
+  };
+  await confirmBaseVideo(videoAsset);
+  await confirmBaseVideo(baseVideoAsset);
   presetPanel.handleAssetSelection([presetAsset]);
   fixture.querySelector('[name="autoplay"]').checked = false;
   fixture.querySelector('[name="--dm-accent-color"]').value = '#123456';
@@ -1793,7 +1819,7 @@ try {
   ]);
   assert(props.featureSet.includes('advisor') && props.featureSet.includes('dynamic-media'), 'Advisor and DM enabled');
   assert(
-    props.version === 'PR-2345-e2d1640795f9508abf4a348c567f2f4cc1d0a464',
+    props.version === 'PR-2345-f0cf219009e1f6f5fab8ba132b5317353049c7df',
     'CCA pins the selector build containing video viewer presets',
   );
   assert(props.selectionType === 'single' && props.hideRepositorySwitcher, 'Controlled single selection');
@@ -2155,12 +2181,43 @@ try {
     && closeRequests === 0,
     'Full CCA entry, selector callback, Select footer, and EW MessageChannel preserve the preset URL, snapshot, and local edits',
   );
+  props.handleAssetSelection([{
+    ...baseVideoAsset,
+    _embedded: {
+      'http://ns.adobe.com/adobecloud/rel/metadata/asset': { 'dam:assetStatus': 'approved' },
+    },
+  }]);
+  assert(
+    childDoc.querySelector('[name="controls"]').checked
+    && !childDoc.querySelector('[name="autoplay"]').checked
+    && !childDoc.querySelector('[name="muted"]').checked,
+    'The real plugin resets preset playback settings when the selector emits a base rendition',
+  );
+  childDoc.querySelector('#select').click();
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const timer = setInterval(() => {
+      if (insertions.length === 7) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() > deadline) {
+        clearInterval(timer);
+        reject(new Error(`Base video plugin insertion failed: ${childDoc.querySelector('#status').textContent}`));
+      }
+    }, 20);
+  });
+  const pluginBase = new DOMParser().parseFromString(insertions[6], 'text/html').querySelector('.dm-video');
+  assert(
+    pluginBase.querySelector('a').href === videoHref
+    && !readVideoConfig(pluginBase).viewerPreset && closeRequests === 0,
+    'Full CCA entry and EW MessageChannel insert Base without the previous preset URL or snapshot',
+  );
   channel.port1.close();
   editor.remove();
   frame.remove();
   passed.push('Full plugin startup, repeated direct insertion without closing EW, and full-height responsive layout');
   passed.push('Context-filtered picker, configuration routing, unchanged-context stability, stale callbacks, and read-only transitions');
-  passed.push('Full plugin selector version, preset hydration, edited settings, and Select-to-EW SDK insertion');
+  passed.push('Full plugin selector version, preset hydration, edited settings, base reset, and Select-to-EW SDK insertion');
 
   document.querySelector('#results').textContent = `PASS (${passed.length} groups)\n${passed.join('\n')}`;
   document.body.dataset.result = 'passed';

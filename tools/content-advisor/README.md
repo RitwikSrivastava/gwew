@@ -4,7 +4,7 @@ This EW library plugin wraps Adobe's hosted Content Advisor / Asset Selector.
 Unlike EW's current asset insertion resolver, it consumes the confirmed
 `selectedMedia` rendition instead of discarding it when constructing the URL.
 The hosted selector iframe is pinned to preview build
-`PR-2345-e2d1640795f9508abf4a348c567f2f4cc1d0a464` through the SDK's `version`
+`PR-2345-f0cf219009e1f6f5fab8ba132b5317353049c7df` through the SDK's `version`
 option in `entry.js`. The SDK adds `CQ-assets-selectors_version` to the iframe URL;
 the production loader script URL remains unchanged.
 It replaces the earlier Image crops prototype; it does not create asset-level crops,
@@ -249,7 +249,12 @@ updated with guarded replacement; otherwise a new block is sent to the cursor.
 Do not select a DM Image as a video destination. Both asset types require
 delivery approval on author-tier repositories.
 
-For a video, open **Dynamic Media** and choose a viewer preset. CCA fills in
+For a video, open **Dynamic Media** and choose **Base rendition** or one of the
+viewer presets listed below it. Base inserts the normal `/play` URL without a
+viewer preset; switching from a preset back to Base clears its saved snapshot
+and resets playback settings to the defaults. An explicit base selection must
+be unmodified; unsupported modifiers or conflicting preset settings fail visibly.
+Choosing a viewer preset fills in
 the preset's playback and transition settings without inserting anything.
 You can change those settings and add appearance overrides before clicking
 **Select**. Choosing another preset on the same video replaces the draft with

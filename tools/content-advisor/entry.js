@@ -107,7 +107,7 @@ async function init() {
         })),
         // Reset the SDK's initialized query state when the block's asset type changes.
         key: pickerContext,
-        version: 'PR-2345-e2d1640795f9508abf4a348c567f2f4cc1d0a464',
+        version: 'PR-2345-f0cf219009e1f6f5fab8ba132b5317353049c7df',
         // Embed without the SDK dialog's focus containment alongside the EW editor.
         noWrap: true,
         rail: false,

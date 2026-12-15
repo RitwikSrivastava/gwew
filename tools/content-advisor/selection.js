@@ -36,7 +36,18 @@ export function selectedVideoPreset(selection) {
     || selectedMedia[0]?.apiStyle !== 'openapi') {
     throw new Error('Select exactly one OpenAPI viewer preset for this video.');
   }
-  const { viewerPreset: name, settings } = selectedMedia[0];
+  const rendition = selectedMedia[0];
+  if (rendition.base !== undefined) {
+    if (typeof rendition.base !== 'string' || !rendition.base.trim()
+      || rendition.viewerPreset !== undefined || rendition.settings !== undefined
+      || rendition.preset !== undefined || rendition.smartcrop !== undefined
+      || (rendition.modifiers !== undefined
+        && (!Array.isArray(rendition.modifiers) || rendition.modifiers.length))) {
+      throw new Error('Select an unmodified base video rendition or a viewer preset.');
+    }
+    return undefined;
+  }
+  const { viewerPreset: name, settings } = rendition;
   return validateViewerPreset({ name, settings });
 }
 

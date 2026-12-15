@@ -54,13 +54,14 @@ export default function mountExperienceContext({ context, token, actions }) {
   form.append(element('p', 'Defaults to the published main URL. Use the registered custom domain if applicable.'));
   const environmentLabel = element('label', 'AEM environment');
   const environmentSelect = element('select');
+  environmentSelect.id = 'experience-context-environment';
   environmentSelect.name = 'environment';
-  environmentLabel.append(environmentSelect);
+  environmentLabel.htmlFor = environmentSelect.id;
   const findEnvironments = element('button', 'Load AEM environments');
   findEnvironments.type = 'button';
   const environmentStatus = element('p');
   environmentStatus.id = 'experience-context-environment-status';
-  form.append(environmentLabel, findEnvironments, environmentStatus);
+  form.append(environmentLabel, environmentSelect, findEnvironments, environmentStatus);
   const org = field(form, 'imsOrg', 'IMS organization ID');
   org.placeholder = 'Organization ID ending in @AdobeOrg';
   org.setAttribute('list', 'experience-context-orgs');

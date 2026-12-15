@@ -256,6 +256,8 @@ try {
     assert(form.elements.environment.value === currentRepository
       && form.elements.imsOrg.value === params.imsOrg && form.elements.imsOrg.readOnly, 'Auto-match the configured CCA repository, not the first environment or GitHub organization');
     assert(form.elements.environment.options.length === 3 && !form.querySelector('img'), 'List environments and render their labels as inert text');
+    assert(form.elements.environment.labels[0].textContent === 'AEM environment'
+      && form.elements.environment.labels[0].control === form.elements.environment, 'Environment control has a dedicated accessible label without option text');
     form.elements.environment.value = otherRepository;
     form.elements.environment.dispatchEvent(new child.Event('change', { bubbles: true }));
     assert(form.elements.imsOrg.value === 'other-org@AdobeOrg', 'Explicit environment selection updates organization');

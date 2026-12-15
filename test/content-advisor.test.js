@@ -1022,6 +1022,19 @@ try {
   videoSubscriber({ editable: true, html: '<body></body>', selection: { blockIndex: null } });
   videoPanel.handleAssetSelection([videoAsset]);
   assert(!fixture.querySelector('#video-configurator').hidden && !videoInsertion, 'Choosing a video reveals its configurator without inserting');
+  fixture.querySelector('[name="loop"]').checked = true;
+  fixture.querySelector('#video-configurator .configurator-close').click();
+  assert(
+    fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#select').disabled && !videoInsertion,
+    'Closing a newly selected video clears the pending selection without inserting',
+  );
+  videoPanel.handleAssetSelection([videoAsset]);
+  assert(
+    !fixture.querySelector('#video-configurator').hidden
+    && !fixture.querySelector('[name="loop"]').checked,
+    'Reselecting a video after closing starts from saved settings, not the cancelled draft',
+  );
   assert(!fixture.querySelector('[name="isLetterBoxed"]'), 'Letterbox is no longer an authoring option');
   const viewerTabs = fixture.querySelector('sp-tabs');
   await viewerTabs.updateComplete;
@@ -1282,6 +1295,19 @@ try {
     'Layout selection replaces the asset browser with saved video settings without selecting an asset',
   );
   layoutPanel.handleAssetSelection([]);
+  fixture.querySelector('[name="--dm-accent-color"]').value = '#abcdef';
+  fixture.querySelector('#video-configurator .configurator-close').click();
+  assert(
+    !fixture.querySelector('#selector').hidden && fixture.querySelector('#video-configurator').hidden
+    && fixture.querySelector('#select').disabled && !layoutUpdates.length,
+    'Closing Layout video settings returns to the picker without saving',
+  );
+  fixture.querySelector('#choose-asset').click();
+  assert(
+    fixture.querySelector('#selector').hidden
+    && fixture.querySelector('[name="--dm-accent-color"]').value === '#ff6600',
+    'Back to settings reloads the saved video configuration after closing',
+  );
   fixture.querySelector('[name="loop"]').checked = false;
   fixture.querySelector('[name="--dm-accent-color"]').value = '#654321';
   const updatedLayoutSnapshot = { ...layoutSnapshot, html: `${layoutSnapshot.html}<p>Unrelated edit</p>` };
@@ -1528,10 +1554,14 @@ try {
   assert(props.noWrap === true && props.rail === false, 'CA uses the non-dialog renderer instead of the SDK focus-containing dialog');
   const hasApprovalFilter = () => props.filterSchema.some((group) => group.fields
     .some((field) => field.name === 'property=dam:assetStatus='
-      && field.defaultValue?.includes('approved') && field.readOnly));
+      && field.defaultValue?.includes('approved')));
   const hasPublicationFilter = () => props.filterSchema.some((group) => group.fields
     .some((field) => field.name === 'scene7PublishStatus'
-      && field.defaultValue?.join() === 'PublishComplete' && field.readOnly));
+      && field.defaultValue?.join() === 'PublishComplete'));
+  const filtersEditable = () => props.filterSchema.every((group) => group.fields.every(
+    (field) => !field.readOnly && (field.options || []).every((option) => !option.readOnly),
+  ));
+  assert(filtersEditable(), 'Mixed-context filter fields and options are editable');
   assert(
     !hasApprovalFilter() && !hasPublicationFilter(),
     'The mixed picker does not exclude published sets through a global approval requirement',
@@ -1611,12 +1641,12 @@ try {
   await new Promise((resolve) => { setTimeout(resolve, 50); });
   const fileTypes = () => props.filterSchema.find((group) => group.groupKey === 'FileTypeGroup').fields[0];
   assert(
-    props.key === 'image' && fileTypes().readOnly && fileTypes().defaultValue.join() === 'image/*'
-    && fileTypes().options.length === 1 && childDoc.querySelector('#selector').hidden
+    props.key === 'image' && filtersEditable() && fileTypes().defaultValue.join() === 'image/*'
+    && fileTypes().options.length === 5 && childDoc.querySelector('#selector').hidden
     && childDoc.querySelector('#select').textContent === 'Save image settings',
-    'Selecting DM Image restricts the picker without replacing the image configuration editor',
+    'Selecting DM Image defaults to images but leaves all supported types editable without replacing the editor',
   );
-  assert(hasApprovalFilter() && !hasPublicationFilter(), 'DM Image still requires approval, not Scene7 publication');
+  assert(hasApprovalFilter() && !hasPublicationFilter(), 'DM Image defaults to an editable approval filter, not Scene7 publication');
   const imagePicker = props;
   const imageRenderCount = pickerRenders.length;
   await imagePicker.handleSelection([asset]);
@@ -1628,10 +1658,27 @@ try {
   assert(pickerRenders.length === imageRenderCount, 'Same-context notifications do not rerender the picker or clear configuration drafts');
   channel.port1.postMessage({ action: 'liveDocument', ...snapshot });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  childDoc.querySelector('#choose-asset').click();
+  [320, 900].forEach((width) => {
+    frame.style.width = `${width}px`;
+    const imageSettings = childDoc.querySelector('.image-crop-editor');
+    const close = imageSettings.querySelector('.configurator-close').getBoundingClientRect();
+    assert(
+      imageSettings.scrollWidth <= imageSettings.clientWidth
+      && close.left >= 0 && close.right <= child.innerWidth
+      && close.top >= 0 && close.bottom <= child.innerHeight,
+      'Image settings and Close fit narrow and wide panels',
+    );
+  });
+  frame.style.width = '640px';
+  childDoc.querySelector('.image-crop-editor .configurator-close').click();
+  assert(
+    childDoc.querySelector('.image-crop-editor').hidden
+    && childDoc.querySelector('#select').disabled && insertions.length === 2,
+    'Closing image settings returns to the picker without saving or retaining a pending selection',
+  );
   assert(
     !childDoc.querySelector('#selector').hidden && fileTypes().defaultValue.join() === 'image/*',
-    'Choose another image opens the same context-restricted picker',
+    'Closing image settings opens the picker with editable image defaults',
   );
   props.handleAssetSelection([embeddedSet]);
   assert(childDoc.querySelector('#select').disabled, 'An incompatible selection cannot enable the image replacement action');
@@ -1663,9 +1710,9 @@ try {
   });
   channel.port1.postMessage({ action: 'liveSelection', selection: { blockIndex: 0 } });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  assert(props.key === 'video' && fileTypes().readOnly && fileTypes().defaultValue.join() === 'video/*'
-    && fileTypes().options.length === 1, 'DM Video permits only videos while opening saved configuration');
-  assert(hasApprovalFilter() && !hasPublicationFilter(), 'DM Video still requires approval, not Scene7 publication');
+  assert(props.key === 'video' && filtersEditable() && fileTypes().defaultValue.join() === 'video/*'
+    && fileTypes().options.length === 5, 'DM Video defaults to videos with all supported types editable while opening saved configuration');
+  assert(hasApprovalFilter() && !hasPublicationFilter(), 'DM Video defaults to an editable approval filter, not Scene7 publication');
   assert(
     !childDoc.querySelector('#video-configurator').hidden && childDoc.querySelector('#selector').hidden
     && childDoc.querySelector('[name="autoplay"]').checked
@@ -1687,11 +1734,21 @@ try {
         && card.top >= cards[index - 1].bottom)),
       'Settings groups stack vertically rather than sharing a horizontal flex row',
     );
-    const scrollingPanel = childDoc.querySelector('#video-configurator');
+    const scrollingPanel = childDoc.querySelector('#video-configurator form');
     assert(
       scrollingPanel.scrollWidth <= scrollingPanel.clientWidth
       && cards.every((card) => card.right <= child.innerWidth),
       'Both settings tabs fit narrow and wide panels without horizontal scrolling',
+    );
+    scrollingPanel.scrollTop = scrollingPanel.scrollHeight;
+    const header = childDoc.querySelector('#video-configurator .configurator-header')
+      .getBoundingClientRect();
+    const close = childDoc.querySelector('#video-configurator .configurator-close')
+      .getBoundingClientRect();
+    assert(
+      close.top >= header.top && close.bottom <= header.bottom
+      && close.top >= 0 && close.bottom <= child.innerHeight,
+      'Close remains visible above the scrolling video settings',
     );
   };
   await checkViewerLayout(320, 'behavior');
@@ -1743,7 +1800,7 @@ try {
   assert(!childDoc.querySelector('#selector').hidden && childDoc.querySelector('#video-configurator').hidden
     && childDoc.querySelector('#select').disabled, 'Real EW SDK deselection returns to the picker without a stale insert');
   assert(
-    props.key === 'all' && !fileTypes().readOnly && fileTypes().defaultValue.length === 5,
+    props.key === 'all' && filtersEditable() && fileTypes().defaultValue.length === 5,
     'Leaving a supported DM block restores all supported types',
   );
   assert(!hasApprovalFilter() && !hasPublicationFilter(), 'Mixed context removes type-specific status constraints');
@@ -1755,10 +1812,17 @@ try {
     action: 'liveDocument', editable: true, html: setLayout, selection: { blockIndex: 0 },
   });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  assert(props.key === 'set' && fileTypes().readOnly && fileTypes().defaultValue.length === 3
-    && fileTypes().options.every((option) => option.value.startsWith('Multipart/Related'))
-    && childDoc.querySelector('#select').disabled, 'DM Set permits all three set types and clears the previous pending image');
-  assert(!hasApprovalFilter() && hasPublicationFilter(), 'DM Set requires only completed Scene7 publication');
+  assert(props.key === 'set' && filtersEditable() && fileTypes().defaultValue.length === 5
+    && fileTypes().defaultValue.join() === fileTypes().options.map(({ value }) => value).join()
+    && fileTypes().options.length === 5
+    && childDoc.querySelector('#select').disabled, 'DM Set defaults to images, videos, and all three set types with editable filters and clears the previous pending image');
+  const publicationField = props.filterSchema.find((group) => group.groupKey === 'DynamicMediaGroup').fields[0];
+  assert(
+    !hasApprovalFilter() && !hasPublicationFilter()
+    && publicationField.defaultValue.length === 0
+    && publicationField.options[0].value === 'PublishComplete',
+    'DM Set has no default status filter but keeps Published available as an editable option',
+  );
   await props.handleSelection([{
     _embedded: {
       ...embeddedMetadata,

@@ -1,4 +1,5 @@
 import './vendor/spectrum.min.js';
+import settingsHeader from './settings-header.js';
 import {
   validateVideoConfig, videoDefaults, videoDeliveryUrl, videoStyleFields,
 } from '../../scripts/video-config.js';
@@ -309,17 +310,14 @@ function styleSlider(parent, name, definition) {
   return control;
 }
 
-export default function mountVideoConfigurator(root) {
+export default function mountVideoConfigurator(root, { onClose = () => {} } = {}) {
   const container = root.querySelector('#video-configurator');
   if (!container) return null;
-  const title = document.createElement('h2');
-  title.className = 'configurator-heading';
-  title.textContent = 'Video viewer';
   const hint = document.createElement('sp-help-text');
-  hint.textContent = 'Use Appearance for colors and sizing, or Behavior for playback and captions. Autoplay with sound may be blocked by the browser.';
+  hint.textContent = 'Customize appearance, playback, and captions for this EDS block. Autoplay with sound may be blocked by the browser.';
   const form = document.createElement('form');
   form.addEventListener('submit', (event) => event.preventDefault());
-  container.append(title, hint, form);
+  container.append(settingsHeader('Video viewer', onClose), hint, form);
   const tabs = document.createElement('sp-tabs');
   tabs.selected = 'appearance';
   tabs.label = 'Video viewer settings';

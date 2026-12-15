@@ -4,9 +4,9 @@
   height: 100dvh;
   margin: 0;
   overflow: hidden;
-  color: #222;
-  background: #fff;
-  font: 14px/1.5 system-ui, sans-serif;
+  color: #292929;
+  background: #f8f8f8;
+  font: 14px/1.5 adobe-clean, "Adobe Clean", system-ui, sans-serif;
 }
 
 .content-advisor #status {
@@ -21,7 +21,7 @@
   flex-direction: column;
   min-height: 0;
   color: var(--spectrum-gray-800, #222);
-  background: var(--spectrum-gray-100, #fff);
+  background: #f8f8f8;
 }
 
 .content-advisor #status:empty {
@@ -50,8 +50,9 @@
   flex: none;
   justify-content: flex-end;
   gap: 8px;
-  padding: 8px 12px;
-  border-top: 1px solid #ddd;
+  padding: 12px 16px;
+  border-top: 1px solid #e1e1e1;
+  background: #f8f8f8;
 }
 
 .content-advisor #status[role="alert"] {
@@ -59,11 +60,60 @@
 }
 
 .content-advisor #video-configurator {
+  display: flex;
   flex: none;
+  flex-direction: column;
   max-height: 45dvh;
-  padding: 8px 12px;
-  overflow: auto;
-  border-top: 1px solid #ddd;
+  overflow: hidden;
+}
+
+.content-advisor #video-configurator,
+.content-advisor .image-crop-editor {
+  margin: 12px;
+  border: 1px solid #e1e1e1;
+  border-radius: 12px;
+  color: #292929;
+  background: #fff;
+  box-shadow: 0 2px 8px #0000000f;
+}
+
+.content-advisor .configurator-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.content-advisor .configurator-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: #505050;
+  background: transparent;
+  font: 24px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.content-advisor .configurator-close:focus-visible {
+  outline: 2px solid #0265dc;
+  outline-offset: 2px;
+}
+
+.content-advisor .configurator-close:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.content-advisor .configurator-close:hover:not(:disabled) {
+  color: #222;
+  background: #eee;
 }
 
 .content-advisor #video-configurator[hidden] {
@@ -78,14 +128,29 @@
 
 .content-advisor .configurator-heading {
   margin: 0;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.5;
 }
 
-.content-advisor #video-configurator sp-help-text {
+.content-advisor #video-configurator > sp-help-text {
+  flex: none;
+  margin: 0 20px 12px;
+}
+
+.content-advisor #video-configurator form {
+  min-height: 0;
+  padding: 0 20px 20px;
+  overflow: auto;
+  scroll-padding-top: 48px;
+}
+
+.content-advisor #video-configurator sp-help-text,
+.content-advisor .configurator-description {
   display: block;
-  margin: 4px 0 8px;
+  color: #6d6d6d;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .content-advisor #video-configurator sp-tabs {
@@ -96,8 +161,8 @@
 .content-advisor #video-configurator sp-tabs::part(tablist) {
   position: sticky;
   z-index: 1;
-  top: -8px;
-  background: var(--spectrum-gray-100, #fff);
+  top: 0;
+  background: #fff;
 }
 
 .content-advisor #video-configurator sp-tab-panel {
@@ -111,14 +176,21 @@
 .content-advisor #video-configurator fieldset {
   min-width: 0;
   margin: 16px 0;
-  padding: 12px 16px 16px;
-  border: 1px solid var(--spectrum-gray-300, #ddd);
-  border-radius: 8px;
+  padding: 12px 0 16px;
+  border: 0;
+  border-bottom: 1px solid #e8e8e8;
 }
 
 .content-advisor #video-configurator legend {
-  padding: 0 4px;
+  padding: 0;
   font-weight: 600;
+}
+
+.content-advisor #video-configurator fieldset fieldset {
+  padding: 12px;
+  border: 1px solid #e1e1e1;
+  border-radius: 8px;
+  background: #fafafa;
 }
 
 .content-advisor #video-configurator .video-field {

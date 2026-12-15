@@ -21,7 +21,7 @@ export default function mountPanel({
   const selector = root.querySelector('#selector');
   const chooseAsset = root.querySelector('#choose-asset');
   const configurator = root.querySelector('#video-configurator');
-  const videoConfigurator = mountVideoConfigurator(root);
+  let videoConfigurator;
   let imageEditor;
   let editable;
   let liveDocument;
@@ -129,9 +129,26 @@ export default function mountPanel({
     select.disabled = busy || !editable || (editingImage ? !imageEditor?.ready
       : !editingVideo && selectedAssets.length !== 1);
     if (chooseAsset) chooseAsset.disabled = busy;
+    root.querySelectorAll('.configurator-close').forEach((button) => { button.disabled = busy; });
   };
+  const closeSettings = () => {
+    if (busy) return;
+    if (editingImage) imageEditor.clear();
+    selectedAssets = [];
+    videoKey = undefined;
+    showEditor(null);
+    status.setAttribute('role', 'status');
+    status.textContent = '';
+    updateSelect();
+    if (chooseAsset && !chooseAsset.hidden) chooseAsset.focus();
+    else if (selector) {
+      selector.setAttribute('tabindex', '-1');
+      selector.focus();
+    }
+  };
+  videoConfigurator = mountVideoConfigurator(root, { onClose: closeSettings });
   imageEditor = selector && chooseAsset ? mountImageCropEditor(root, {
-    fetchMetadata, onChange: updateSelect,
+    fetchMetadata, onChange: updateSelect, onClose: closeSettings,
   }) : null;
   const receiveDocument = (snapshot) => {
     editable = snapshot.editable === true;

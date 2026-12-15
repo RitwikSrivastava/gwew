@@ -65,21 +65,30 @@ The editor and panel can be used side by side without forcing focus into CA.
 The EW panel remains open after CA's Select/completion event so it can be reused.
 Use EW's panel controls to dismiss it; CA's completion callback does not close EW.
 
-The picker follows EW's live block selection: DM Image allows only images,
-DM Video only videos, and DM Set only the three supported set types. Its File Type
-filter is locked in these contexts. Outside these blocks, all supported types
-are available. Switching contexts clears pending selections and remounts only
+The picker follows EW's live block selection: DM Image defaults to images,
+DM Video to videos, and DM Set to images, videos, and the three supported set types. All supported
+File Type options remain available and editable in every context; no filter
+fields or options are read-only. Outside these blocks, all supported types
+are selected by default. Switching contexts clears pending selections and remounts only
 the picker to reset the SDK's query defaults. Repeated notifications for an
 unchanged context do not reload it or discard configuration drafts.
-DM Image and DM Video retain the approved-only filter. DM Set instead has a locked
-`scene7PublishStatus: PublishComplete` filter and no mandatory approval filter.
-The mixed picker outside these blocks has neither mandatory status filter, so
+DM Image and DM Video default to an editable approval filter, including unlocking
+the field/options supplied by EW's hosted selector helper. DM Set has an optional
+`scene7PublishStatus: PublishComplete` filter, unselected by default, and no approval filter.
+Authors can clear or change these browsing filters. The mixed picker outside these
+blocks has neither default status filter, so
 published sets are not hidden by image/video approval requirements. Insertion
-still validates eligibility separately for each asset type.
+still validates eligibility separately for each asset type and rejects incompatible
+block replacements. Making filters editable does not bypass delivery approval or
+set publication requirements.
 Selecting DM Image or DM Video still opens that block's configuration editor.
 **Choose another asset** opens the context-filtered picker; **Back to image/video
 settings** returns to the same selected block. Stale picker callbacks cannot
 insert into a different context or trigger a configuration save.
+Image/Smart Crop and video settings use Content Advisor-style white panels,
+neutral controls, and tabbed sections. The top-right **Close** (×) button returns
+to the picker without saving and clears any pending asset selection. For a selected
+block, **Back to image/video settings** reloads its saved configuration.
 
 Confirmed single-image, single-video, and single-set selections are accepted. Upload and drag/drop
 insertion are not enabled. Invalid/unsupported rendition payloads are rejected

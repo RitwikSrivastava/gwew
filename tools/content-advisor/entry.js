@@ -10,16 +10,16 @@ function contextFilterSchema(context) {
     video: [{ label: 'Videos', value: 'video/*' }],
     set: Object.values(setTypes).map(({ label, mime }) => ({ label: `${label}s`, value: mime })),
   };
-  const options = types[context] || Object.values(types).flat();
+  const options = Object.values(types).flat();
+  const defaults = ['image', 'video'].includes(context) ? types[context] : options;
   const schema = [{
     header: 'File Type',
     groupKey: 'FileTypeGroup',
     fields: [{
       element: 'checkbox',
       name: 'type',
-      defaultValue: options.map(({ value }) => value),
+      defaultValue: defaults.map(({ value }) => value),
       options,
-      readOnly: context !== 'all',
     }],
   }];
   if (context === 'set') {
@@ -29,9 +29,8 @@ function contextFilterSchema(context) {
       fields: [{
         element: 'checkbox',
         name: 'scene7PublishStatus',
-        defaultValue: ['PublishComplete'],
-        readOnly: true,
-        options: [{ label: 'Published', value: 'PublishComplete', readOnly: true }],
+        defaultValue: [],
+        options: [{ label: 'Published', value: 'PublishComplete' }],
       }],
     });
   }
@@ -97,6 +96,15 @@ async function init() {
     try {
       await selectors.renderAssetSelector(document.querySelector('#selector'), {
         ...props,
+        // The hosted helper also adds read-only approval filters; keep browsing editable.
+        filterSchema: props.filterSchema.map((group) => ({
+          ...group,
+          fields: group.fields.map((field) => ({
+            ...field,
+            readOnly: false,
+            options: field.options?.map((option) => ({ ...option, readOnly: false })),
+          })),
+        })),
         // Reset the SDK's initialized query state when the block's asset type changes.
         key: pickerContext,
         version: 'PR-2345-520faee7b4564bcdb7b0b4970c1bcf84f72321d5',

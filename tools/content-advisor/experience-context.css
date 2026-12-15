@@ -9,7 +9,8 @@
   font-weight: 600;
 }
 
-.content-advisor #experience-context-probe input {
+.content-advisor #experience-context-probe input,
+.content-advisor #experience-context-probe select {
   box-sizing: border-box;
   display: block;
   width: 100%;

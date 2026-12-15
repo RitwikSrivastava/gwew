@@ -63,7 +63,7 @@ async function init() {
   const { context, token, actions } = await sdk;
   if (new URL(window.location.href).searchParams.get('experience-context') !== '0') {
     const { default: mountExperienceContext } = await import('./experience-context.js');
-    mountExperienceContext({ context, token });
+    mountExperienceContext({ context, token, actions });
     return;
   }
   if (!context?.org || !(context.site || context.repo) || !token) {

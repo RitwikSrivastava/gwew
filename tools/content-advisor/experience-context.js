@@ -1,6 +1,7 @@
 import {
-  organizations, publishedSite, readExperienceContext, VERTICALS,
+  environments, organizations, publishedSite, readExperienceContext, VERTICALS,
 } from './experience-context-client.js';
+import loadRepositoryConfig from './config.js';
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -33,7 +34,7 @@ export function renderResults(container, results) {
   });
 }
 
-export default function mountExperienceContext({ context, token }) {
+export default function mountExperienceContext({ context, token, actions }) {
   const root = document.querySelector('#selector');
   const status = document.querySelector('#status');
   const footer = document.querySelector('.content-advisor footer');
@@ -51,6 +52,15 @@ export default function mountExperienceContext({ context, token }) {
   const url = field(form, 'siteUrl', 'Registered site URL', publishedSite(context));
   url.type = 'url';
   form.append(element('p', 'Defaults to the published main URL. Use the registered custom domain if applicable.'));
+  const environmentLabel = element('label', 'AEM environment');
+  const environmentSelect = element('select');
+  environmentSelect.name = 'environment';
+  environmentLabel.append(environmentSelect);
+  const findEnvironments = element('button', 'Load AEM environments');
+  findEnvironments.type = 'button';
+  const environmentStatus = element('p');
+  environmentStatus.id = 'experience-context-environment-status';
+  form.append(environmentLabel, findEnvironments, environmentStatus);
   const org = field(form, 'imsOrg', 'IMS organization ID');
   org.placeholder = 'Organization ID ending in @AdobeOrg';
   org.setAttribute('list', 'experience-context-orgs');
@@ -68,11 +78,63 @@ export default function mountExperienceContext({ context, token }) {
   output.id = 'experience-context-results';
   output.setAttribute('aria-label', 'Experience Context responses');
   root.replaceChildren(form, output);
-  status.textContent = 'Choose your IMS organization, then read the site context.';
+  let discovered = [];
+  const setBusy = (busy) => {
+    form.querySelectorAll('input, button, select').forEach((control) => {
+      control.disabled = busy;
+    });
+    if (!busy) findOrgs.disabled = Boolean(environmentSelect.value);
+  };
+  const applyEnvironment = () => {
+    const selected = discovered.find((repo) => repo.id === environmentSelect.value);
+    org.value = selected?.imsOrg || '';
+    org.readOnly = Boolean(selected);
+    findOrgs.disabled = Boolean(selected);
+    output.replaceChildren();
+    environmentStatus.textContent = selected
+      ? `${selected.id}: ${selected.imsOrg ? 'IMS organization supplied by repository metadata (repo:owner.id).' : 'No valid IMS organization supplied. Choose another environment or clear this selection for manual entry.'}`
+      : 'No environment selected. Choose one or use manual IMS organization entry.';
+  };
+  const discover = async () => {
+    const previous = environmentSelect.value;
+    setBusy(true);
+    output.replaceChildren();
+    status.textContent = 'Discovering AEM environments using the EW token...';
+    try {
+      const config = actions?.daFetch
+        ? loadRepositoryConfig(context, (href) => actions.daFetch(href, {
+          signal: AbortSignal.timeout(15000), credentials: 'omit', redirect: 'error', cache: 'no-store',
+        })).catch(() => null)
+        : Promise.resolve(null);
+      const [result, configured] = await Promise.all([environments(token), config]);
+      discovered = result.ok ? result.data : [];
+      const placeholder = element('option', 'Choose an environment (or use manual organization entry)');
+      placeholder.value = '';
+      environmentSelect.replaceChildren(placeholder);
+      discovered.forEach((repo) => {
+        const option = element('option', repo.label);
+        option.value = repo.id;
+        environmentSelect.append(option);
+      });
+      const preferred = previous || configured?.repositoryId;
+      environmentSelect.value = discovered.some((repo) => repo.id === preferred) ? preferred : '';
+      applyEnvironment();
+      status.textContent = result.ok
+        ? `${discovered.length} AEM environments discovered.${result.partial ? ' List limited to ten discovery requests.' : ''}${environmentSelect.value ? " Using the selected environment's IMS organization." : ' No exact CCA environment match; choose an environment explicitly.'}`
+        : `Environment discovery unavailable (HTTP ${result.status || 'unavailable'}). Manual IMS organization entry remains available.`;
+    } catch {
+      discovered = [];
+      environmentSelect.replaceChildren();
+      applyEnvironment();
+      status.textContent = 'Environment discovery failed. Reload signed-in EW or enter the organization manually.';
+    } finally {
+      setBusy(false);
+    }
+  };
+  findEnvironments.addEventListener('click', discover);
+  environmentSelect.addEventListener('change', applyEnvironment);
   findOrgs.addEventListener('click', async () => {
-    findOrgs.disabled = true;
-    submit.disabled = true;
-    org.disabled = true;
+    setBusy(true);
     output.replaceChildren();
     status.textContent = 'Loading your IMS organizations...';
     try {
@@ -93,17 +155,14 @@ export default function mountExperienceContext({ context, token }) {
     } catch {
       status.textContent = 'Organization discovery failed. Reload the signed-in EW extension and try again.';
     } finally {
-      findOrgs.disabled = false;
-      submit.disabled = false;
-      org.disabled = false;
+      setBusy(false);
     }
   });
   form.addEventListener('input', () => output.replaceChildren());
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     output.replaceChildren();
-    const controls = Array.from(form.querySelectorAll('input, button'));
-    controls.forEach((control) => { control.disabled = true; });
+    setBusy(true);
     status.setAttribute('role', 'status');
     status.textContent = 'Reading Experience Context...';
     try {
@@ -120,7 +179,8 @@ export default function mountExperienceContext({ context, token }) {
       status.setAttribute('role', 'alert');
       status.textContent = error.message;
     } finally {
-      controls.forEach((control) => { control.disabled = false; });
+      setBusy(false);
     }
   });
+  return { ready: discover() };
 }

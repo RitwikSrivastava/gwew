@@ -1,7 +1,10 @@
+/* eslint-disable no-underscore-dangle -- AEM discovery uses _embedded and _links fields. */
 const API = 'https://experience-context.adobe.io';
 // Public EW IMS client identifier, not an OAuth client secret.
 const CLIENT_ID = 'darkalley';
 const IMS = 'https://ims-na1.adobelogin.com';
+const DISCOVERY = 'https://aem-discovery.adobe.io';
+const REL = 'http://ns.adobe.com/adobecloud/rel/';
 export const VERTICALS = ['design_token', 'claim_guardrail', 'brand_voice', 'market_positioning'];
 
 export function siteUrl(value) {
@@ -33,13 +36,13 @@ function validateToken(token) {
   }
 }
 
-async function request(url, token, imsOrg, fetcher) {
+async function request(url, token, imsOrg, fetcher, apiKey = imsOrg ? CLIENT_ID : null) {
   validateToken(token);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  if (apiKey) headers['x-api-key'] = apiKey;
   if (imsOrg) {
-    headers['x-api-key'] = CLIENT_ID;
     headers['x-gw-ims-org-id'] = imsOrg;
   }
   let status = 0;
@@ -54,7 +57,8 @@ async function request(url, token, imsOrg, fetcher) {
     });
     status = response.status;
     if (!response.ok) return { status, ok: false };
-    if (!response.headers.get('content-type')?.includes('application/json')) {
+    if (!/^application\/(?:json|[a-z0-9.+-]+\+json)(?:\s*;|$)/i
+      .test(response.headers.get('content-type') || '')) {
       throw new Error('Expected JSON.');
     }
     const reader = response.body.getReader();
@@ -77,6 +81,91 @@ async function request(url, token, imsOrg, fetcher) {
     return { status, ok: false, error: 'Request unavailable, timed out, or returned invalid/oversized JSON.' };
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+function discoveryUrl(href, base) {
+  if (typeof href !== 'string' || !href || /[{}]/.test(href)) {
+    throw new Error('Invalid discovery link.');
+  }
+  const url = new URL(href, base);
+  if (url.origin !== DISCOVERY || url.username || url.password || url.hash) {
+    throw new Error('Unsafe discovery link.');
+  }
+  return url.href;
+}
+
+function environment(entry) {
+  const metadata = entry?._embedded?.[`${REL}metadata/repository`];
+  const repository = entry?._embedded?.[`${REL}repository`];
+  const id = metadata?.['repo:repositoryId'] || repository?.['repo:repositoryId'];
+  if (typeof id !== 'string' || !/^(?:author|delivery)-[a-z0-9-]+\.adobeaemcloud\.com$/i.test(id)) {
+    return null;
+  }
+  if (metadata?.['repo:repositoryId'] && repository?.['repo:repositoryId']
+    && metadata['repo:repositoryId'] !== repository['repo:repositoryId']) {
+    throw new Error('Conflicting repository identity.');
+  }
+  const state = metadata?.['repo:state'] || repository?.['repo:state'];
+  if (state && state !== 'ACTIVE') return null;
+  const owner = metadata?.['repo:owner']?.id || repository?.['repo:owner']?.id;
+  if (metadata?.['repo:owner']?.id && repository?.['repo:owner']?.id
+    && metadata['repo:owner'].id !== repository['repo:owner'].id) {
+    throw new Error('Conflicting repository organization.');
+  }
+  const title = metadata?.['dc:title']?.['rdf:_1']?.['@value']
+    || repository?.['dc:title']?.['rdf:_1']?.['@value'];
+  return {
+    id,
+    imsOrg: validOrg(owner) ? owner : '',
+    label: typeof title === 'string' && title ? `${title} (${id})` : id,
+  };
+}
+
+export async function environments(token, fetcher = fetch) {
+  validateToken(token);
+  const entries = new Map();
+  const seen = new Set();
+  let url = `${DISCOVERY}/`;
+  let status = 0;
+  try {
+    for (let page = 0; url && page < 10; page += 1) {
+      if (seen.has(url)) throw new Error('Discovery pagination cycle.');
+      seen.add(url);
+      // Match the public discovery client used by Content Advisor's SDK.
+      // eslint-disable-next-line no-await-in-loop -- Follow discovery links in order.
+      const result = await request(url, token, null, fetcher, 'exc_app');
+      status = result.status;
+      if (!result.ok) return { ...result, data: [] };
+      const { children } = result.data || {};
+      if (!Array.isArray(children)) throw new Error('Invalid discovery response.');
+      const assets = children.find((entry) => entry?.['repo:name'] === 'Assets.json');
+      const index = children.find((entry) => entry?.['repo:name'] === 'Index.json');
+      const href = assets?._links?.[`${REL}page`]?.href
+        || index?._links?.[`${REL}primary`]?.href;
+      if (href) {
+        url = discoveryUrl(href, url);
+      } else {
+        children.forEach((entry) => {
+          const repo = environment(entry);
+          if (!repo) return;
+          const previous = entries.get(repo.id);
+          if (previous?.imsOrg && repo.imsOrg && previous.imsOrg !== repo.imsOrg) {
+            throw new Error('Conflicting duplicate repository organization.');
+          }
+          if (!previous?.imsOrg) entries.set(repo.id, repo);
+        });
+        const next = result.data?._links?.next?.href;
+        url = next ? discoveryUrl(next, url) : null;
+      }
+    }
+    return {
+      status, ok: true, data: Array.from(entries.values()), partial: Boolean(url),
+    };
+  } catch {
+    return {
+      status, ok: false, data: [], error: 'Environment discovery returned invalid or unsafe metadata.',
+    };
   }
 }
 

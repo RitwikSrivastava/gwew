@@ -4,7 +4,7 @@ This EW library plugin wraps Adobe's hosted Content Advisor / Asset Selector.
 Unlike EW's current asset insertion resolver, it consumes the confirmed
 `selectedMedia` rendition instead of discarding it when constructing the URL.
 The hosted selector iframe is pinned to preview build
-`PR-2345-520faee7b4564bcdb7b0b4970c1bcf84f72321d5` through the SDK's `version`
+`PR-2345-e2d1640795f9508abf4a348c567f2f4cc1d0a464` through the SDK's `version`
 option in `entry.js`. The SDK adds `CQ-assets-selectors_version` to the iframe URL;
 the production loader script URL remains unchanged.
 It replaces the earlier Image crops prototype; it does not create asset-level crops,
@@ -248,6 +248,32 @@ link and a **Viewer Config** row containing JSON text. A selected DM Video is
 updated with guarded replacement; otherwise a new block is sent to the cursor.
 Do not select a DM Image as a video destination. Both asset types require
 delivery approval on author-tier repositories.
+
+For a video, open **Dynamic Media** and choose a viewer preset. CCA fills in
+the preset's playback and transition settings without inserting anything.
+You can change those settings and add appearance overrides before clicking
+**Select**. Choosing another preset on the same video replaces the draft with
+that preset's settings; repeated callbacks for the same selection preserve edits.
+The saved Video link ends in `/play?viewerPreset=<name>`. Viewer Config retains
+the complete original `{name, settings}` snapshot under `viewerPreset`,
+alongside the editable settings and `styles` overrides. Reopening or updating
+the block preserves preset-only options such as playback rates, bitrates,
+letterboxing, and the theme stylesheet. Unsupported preset options fail visibly
+instead of being dropped.
+
+The published block uses the saved snapshot, not a live preset lookup. Its
+stylesheet reference is retained and loaded from the video's delivery origin;
+it is not converted into individual CCA color/size controls or copied into the
+document. Blank appearance controls keep the preset theme, while nonblank
+controls override it for this block. Later preset JSON changes do not replace
+the saved settings; the referenced CSS and video assets must remain available.
+
+This selector preview discovers presets through
+`https://localhost:8443/adobe/assets/viewerPresets`, using the trusted HTTPS
+proxy documented in assets-selectors PR #2345. The proxy and backend must be
+running on the author's machine. Local routing is currently configured only for
+`cm-p66302-e574366`. No localhost URL, routing header, or credential is saved
+in the block, and published playback does not require the local proxy.
 
 With CCA open, select a DM Video block in EW Layout to open its saved
 configuration directly. The configurator replaces the asset browser; click

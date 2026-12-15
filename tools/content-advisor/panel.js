@@ -1,5 +1,5 @@
 import {
-  assetMetadata, assetSelectionType, imageHtml, selectedDeliveryUrl,
+  assetMetadata, assetSelectionType, imageHtml, selectedDeliveryUrl, selectedVideoPreset,
 } from './selection.js';
 import {
   cropAssetUrl, discoverSmartCrops, selectedDmImage, withCropMetadata,
@@ -8,7 +8,7 @@ import mountImageCropEditor from './image-crops.js';
 import { readSmartCrops } from '../../scripts/smart-crops.js';
 import { imageHasPreset, readImageConfig } from '../../scripts/image-config.js';
 import mountVideoConfigurator, { selectedDmVideo, videoBlockHtml } from './video.js';
-import { readVideoConfig, videoDeliveryUrl } from '../../scripts/video-config.js';
+import { readVideoConfig, videoConfigFromPreset, videoDeliveryUrl } from '../../scripts/video-config.js';
 import { selectedDmSet, setBlockHtml } from './sets.js';
 
 export default function mountPanel({
@@ -115,13 +115,14 @@ export default function mountPanel({
       return;
     }
     const id = asset['repo:assetId'] || asset['repo:id'];
-    const key = `${asset['repo:repositoryId'] || ''}/${id}`;
+    const preset = selectedVideoPreset(selection);
+    const key = `${asset['repo:repositoryId'] || ''}/${id}/${JSON.stringify(preset) || ''}`;
     if (key !== videoKey) {
       const block = selectedDmVideo(liveDocument);
       const href = block?.querySelector('a[href]')?.getAttribute('href');
       const config = href && id && new URL(href).pathname.endsWith(`/${id}/play`)
         ? readVideoConfig(block) : {};
-      videoConfigurator?.reset(config);
+      videoConfigurator?.reset(preset ? videoConfigFromPreset(preset) : config);
       videoKey = key;
     }
   };
@@ -210,6 +211,7 @@ export default function mountPanel({
       try {
         prepareVideo(selectedAssets.length === 1 ? selectedAssets[0] : null);
       } catch (error) {
+        selectedAssets = [];
         status.setAttribute('role', 'alert');
         status.textContent = error.message;
       }

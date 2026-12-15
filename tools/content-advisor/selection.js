@@ -2,7 +2,8 @@
 import {
   buildDeliveryUrl, buildDmUrl, getAssetAlt, getDmApprovalStatus,
 } from 'https://da.live/nx2/utils/aem-assets/urls.js';
-import { videoDeliveryUrl } from '../../scripts/video-config.js';
+import { videoConfigFromPreset, videoDeliveryUrl, videoViewerParams } from '../../scripts/video-config.js';
+import { validateViewerPreset } from '../../scripts/video-presets.js';
 import { scene7SetDeliveryUrl, setTypeFromMime, setViewerUrl } from '../../scripts/dm-sets.js';
 
 export function assetMetadata(selection) {
@@ -24,6 +25,19 @@ export function assetSelectionType(selection) {
   if (mime.toLowerCase().startsWith('image/')) return 'image';
   if (mime.toLowerCase().startsWith('video/')) return 'video';
   return null;
+}
+
+export function selectedVideoPreset(selection) {
+  const { selectedMedia } = assetMetadata(selection);
+  if (selectedMedia === undefined || (Array.isArray(selectedMedia) && !selectedMedia.length)) {
+    return undefined;
+  }
+  if (!Array.isArray(selectedMedia) || selectedMedia.length !== 1
+    || selectedMedia[0]?.apiStyle !== 'openapi') {
+    throw new Error('Select exactly one OpenAPI viewer preset for this video.');
+  }
+  const { viewerPreset: name, settings } = selectedMedia[0];
+  return validateViewerPreset({ name, settings });
 }
 
 export function resolveAssetSelection(selection, config) {
@@ -67,8 +81,17 @@ export function resolveAssetSelection(selection, config) {
   }
   const builder = config.tierType === 'delivery' ? buildDeliveryUrl : buildDmUrl;
   const href = builder(normalized, config.assetOrigin, config.assetBasePath);
+  let videoUrl;
+  if (isVideo) {
+    videoUrl = videoDeliveryUrl(href);
+    const preset = selectedVideoPreset(asset);
+    if (preset) {
+      videoUrl.searchParams.set('viewerPreset', preset.name);
+      videoViewerParams(videoUrl.href, videoConfigFromPreset(preset));
+    }
+  }
   return {
-    href: isVideo ? videoDeliveryUrl(href).href : href,
+    href: isVideo ? videoUrl.href : href,
     isImage,
     isVideo,
     alt: getAssetAlt(normalized),

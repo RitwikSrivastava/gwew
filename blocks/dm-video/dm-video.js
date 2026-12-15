@@ -43,6 +43,18 @@ export default async function decorate(block) {
   if (!link) throw new Error('DM Video requires a video delivery link.');
   const url = videoDeliveryUrl(link.href);
   const params = videoViewerParams(url.href, config);
+  let presetStylesheet;
+  let presetStyleReady;
+  if (params.customcss) {
+    presetStylesheet = document.createElement('link');
+    presetStylesheet.rel = 'stylesheet';
+    presetStylesheet.href = params.customcss;
+    presetStyleReady = new Promise((resolve, reject) => {
+      presetStylesheet.onload = resolve;
+      presetStylesheet.onerror = () => reject(new Error('The video preset stylesheet could not be loaded.'));
+    });
+    delete params.customcss;
+  }
   const container = document.createElement('dm-video-player');
   container.id = `dm-video-${crypto.randomUUID()}`;
   const themeClass = `${container.id}-theme`;
@@ -53,7 +65,7 @@ export default async function decorate(block) {
   container.dataset.viewerConfig = JSON.stringify(config);
   container.initialize = async () => {
     try {
-      const Viewer = await loadViewer(url);
+      const [Viewer] = await Promise.all([loadViewer(url), presetStyleReady]);
       if (!container.isConnected) return;
       // The hosted viewer accesses control-bar components during init even with controls off.
       const viewer = new Viewer({
@@ -75,12 +87,12 @@ export default async function decorate(block) {
     } catch {
       const message = document.createElement('p');
       message.setAttribute('role', 'alert');
-      message.textContent = 'This video could not be loaded. Check its delivery URL, viewer availability, and access permissions.';
+      message.textContent = 'This video could not be loaded. Check its delivery URL, preset stylesheet, viewer availability, and access permissions.';
       container.replaceChildren(message);
     }
   };
   // EW decorates replacement blocks detached, then mounts them after decoration resolves.
-  block.replaceChildren(container);
+  block.replaceChildren(container, ...(presetStylesheet ? [presetStylesheet] : []));
   const declarations = Object.entries(config.styles).map(([name, value]) => `${name}: ${value};`);
   if (declarations.length) {
     const stylesheet = document.createElement('style');

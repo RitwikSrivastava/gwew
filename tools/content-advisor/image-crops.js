@@ -3,6 +3,7 @@ import { validateCropRectangle, validateSmartCrops } from '../../scripts/smart-c
 import { cropAssetUrl, discoverCropRectangles } from './smart-crops.js';
 import { imageHasPreset } from '../../scripts/image-config.js';
 import mountImageSettings from './image-settings.js';
+import settingsHeader from './settings-header.js';
 
 function element(tag, text, attributes = {}) {
   const node = document.createElement(tag);
@@ -12,7 +13,7 @@ function element(tag, text, attributes = {}) {
 }
 
 export default function mountImageCropEditor(root, options = {}) {
-  const { fetchMetadata = fetch, onChange = () => {} } = options;
+  const { fetchMetadata = fetch, onChange = () => {}, onClose = () => {} } = options;
   const owner = root.ownerDocument || root;
   if (!owner.querySelector('link[data-image-crop-editor]')) {
     const sheet = element('link', '', {
@@ -24,8 +25,7 @@ export default function mountImageCropEditor(root, options = {}) {
   }
   const section = element('section', '', { class: 'image-crop-editor', 'aria-label': 'Image settings' });
   section.hidden = true;
-  const heading = element('h2', 'Image settings', { class: 'configurator-heading' });
-  const help = element('p', 'Position the crop on the original image below. The preview above shows the result with image adjustments. Drag the rectangle to move it or its corner to resize. Coordinates are whole pixels from the top-left corner of the original image.');
+  const help = element('p', 'Drag the crop to move it, or drag its corner to resize. Coordinates use original-image pixels. Changes apply to this EDS block only.', { class: 'configurator-description' });
   const status = element('p', '', { role: 'status' });
   const pickerLabel = element('sp-field-label', 'Crop to edit', { for: 'image-crop-name' });
   const picker = element('sp-picker', '', { id: 'image-crop-name', label: 'Crop' });
@@ -102,7 +102,7 @@ export default function mountImageCropEditor(root, options = {}) {
   let crops = [];
   let active = '';
   let sourceHref;
-  section.append(heading, status);
+  section.append(settingsHeader('Image settings', onClose), status);
   const settings = mountImageSettings(section, () => {
     onChange();
     if (ready) settings.preview(sourceHref, crops, active);
